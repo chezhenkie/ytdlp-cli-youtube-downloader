@@ -27,7 +27,7 @@ What a machine needs to run a release bundle. Installation steps are in `README.
 
 ## Network
 
-- Outbound HTTPS. Downloads reach the sites yt-dlp supports; `install.sh`, the release check and the updater reach `github.com` and `api.github.com`.
+- Outbound HTTPS. Downloads reach the sites yt-dlp supports; `install.sh`, the release check and the updater reach `github.com`, `api.github.com` and the release asset host GitHub redirects to (`objects.githubusercontent.com`).
 - No inbound port is opened and no service runs.
 - Proxy settings are read from `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, in upper or lower case. On Windows the system proxy is used when no variable is set.
 
