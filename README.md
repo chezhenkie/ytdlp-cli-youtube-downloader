@@ -12,7 +12,7 @@ The four key rows sit above the numbered menu. `s` takes a stripped summary, `a`
 
 ## Use
 
-The four direct keys work on the clipboard: `0` video with sound, `s` the stripped summary, `a` audio only, `v` video only. The last three leave the stored settings untouched. The summary also saves the video description as a `.txt` beside the text, so its links and context are at hand.
+The four direct keys work on the clipboard: `0` video with sound, `s` the stripped summary, `a` audio only, `v` video only. The last three leave the stored settings untouched. The summary also saves the video description as a `.txt` beside the text, so its links and context are at hand. While a download runs, the file's title sits above the progress line.
 
 Several links can be taken at once. Commas, standalone `0`s and line breaks separate them, and a `0` inside a link stays part of the link. The keys run the list in order and print `url i of n`; escape stops the current download and the rest of the list.
 
@@ -129,6 +129,7 @@ The bundled yt-dlp is the official onedir build for the platform. The bundled ff
 | `README.md` | This page |
 | `install.sh` | Linux installer, served from the main branch |
 | `resources/` | Menu capture and process-flow image |
+| `requirements.md` | What a machine needs to run a release bundle |
 | `specsheet/` | Binding specification, starting at `00-overview.md` |
 | `rust-src/` | Rust workspace, the cli and its tests |
 | `docs/` | GitHub Pages entry, the published flow and its source JSON |

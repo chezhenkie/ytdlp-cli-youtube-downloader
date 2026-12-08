@@ -21,7 +21,7 @@ only - playlist_max_items int-parsed with fallback 0 (= all), the three vocabula
 | subtitle_langs | str | "en" | comma list; wildcards pass through; plain codes match the native track and its regional variants only | build_sub_args (args.rs) |
 | srt_stripper | bool | false | on/off | strip_subtitles (exec.rs) |
 | srt_stripper_mode | str | "text" | text timecode numbered | strip_subtitles (exec.rs) |
-| info_field | bool | false | on/off | build_args (args.rs) |
+| info_field | bool | false | on/off; the summary grab always writes the info field | build_args, do_summary (args.rs, exec.rs) |
 | playlist | bool | false | on/off | build_args (args.rs) |
 | playlist_max_items | int | 0 | 0 = all | build_args (args.rs) |
 
