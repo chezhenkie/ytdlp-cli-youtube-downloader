@@ -12,7 +12,7 @@ The four key rows sit above the numbered menu under the light blue clipboard lin
 
 ## Use
 
-The four direct keys work on the clipboard: `0` video with sound and subtitles, `s` the stripped summary, `a` audio only, `v` video only. The last three leave the stored settings untouched. The summary also saves the video description as a `.txt` beside the text, so its links and context are at hand. When no subtitle text can be made, the summary asks whether to download the audio only for transcribing; `y` starts it and `n` skips it. While a download runs, the file's title sits above the progress line.
+The four direct keys work on the clipboard: `0` video with sound and subtitles, `s` the stripped summary, `a` audio only, `v` video only. The last three leave the stored settings untouched. The summary also saves the video description as a `.txt` beside the text, so its links and context are at hand. When no subtitle text can be made, the summary asks whether to download the audio only for transcribing; `y` starts it and `n` skips it. With no subtitle file to strip it still writes the alpha text where the stripped text would land, with `no subtitles available` inside. While a download runs, the file's title sits above the progress line.
 
 Several links can be taken at once. Commas, standalone `0`s and line breaks separate them, and a `0` inside a link stays part of the link. The keys run the list in order and print `url i of n`; escape stops the current download and the rest of the list.
 

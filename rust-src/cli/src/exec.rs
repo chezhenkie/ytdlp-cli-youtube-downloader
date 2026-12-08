@@ -245,17 +245,24 @@ fn stop_cleanup(s: &Obj, auto: Option<&str>, root: &str, since: f64) -> String {
 /// `*.description` next to the media to `.txt` (best effort, silent).
 /// Returns the rename count.
 pub fn rename_descriptions(folder: &str) -> usize {
-    let mut n = 0;
+    rename_description_files(folder).len()
+}
+
+/// The `.txt` paths a description rename produced, in directory order.
+fn rename_description_files(folder: &str) -> Vec<String> {
+    let mut renamed = Vec::new();
     if let Ok(entries) = std::fs::read_dir(folder) {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().and_then(|x| x.to_str()) == Some("description") {
                 let txt = path.with_extension("txt");
-                n += std::fs::rename(&path, &txt).is_ok() as usize;
+                if std::fs::rename(&path, &txt).is_ok() {
+                    renamed.push(resolve::path_render(&txt.to_string_lossy()));
+                }
             }
         }
     }
-    n
+    renamed
 }
 
 /// One `*.part*` match (python `folder.glob("*.part*")`; fnmatch is
@@ -1149,6 +1156,36 @@ pub(crate) fn summary_wants_audio(text: &str) -> bool {
     )
 }
 
+/// The first plain code in the configured subtitle languages, used in the
+/// no-subs alpha file name; a wildcard-only list falls back to `en`.
+fn summary_lang_code(s: &Obj) -> String {
+    let raw = config::get(s, "subtitle_langs")
+        .map(config::py_str)
+        .unwrap_or_default();
+    for token in raw.split(',') {
+        let code = token.trim();
+        if !code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return code.to_ascii_lowercase();
+        }
+    }
+    "en".to_string()
+}
+
+/// FR-22: with no subtitle file there is nothing to strip, but the agent
+/// cue is still a text file: the alpha name the stripper would have
+/// written, with one line saying no subtitles were available. The stem
+/// comes from the fresh description sidecar; without one it is `summary`.
+fn write_no_subs_alpha(folder: &str, descriptions: &[String], s: &Obj) {
+    let stem = descriptions
+        .first()
+        .and_then(|path| std::path::Path::new(path).file_stem())
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "summary".to_string());
+    let name = format!("{stem}.{} - alpha.txt", summary_lang_code(s));
+    let path = resolve::py_path_join(folder, &name);
+    let _ = std::fs::write(path, "no subtitles available\n");
+}
+
 /// `do_summary` (FR-22): the summary grab behind the `s` key. The
 /// subtitle pass runs first and the fresh files go through the srt
 /// stripper in its text mode, whatever the strip settings say. When that
@@ -1250,7 +1287,8 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     // FR-22: the info field rides every summary pass - the description
     // carries the context and links the text is meant to explain - and
     // lands as `.txt` beside the text whatever the stored setting says.
-    let mut info_saved = rename_descriptions(&outdir) > 0;
+    let descriptions = rename_description_files(&outdir);
+    let mut info_saved = !descriptions.is_empty();
     let mut text_saved = false;
     if rc == 0 {
         if paths.is_empty() {
@@ -1295,6 +1333,11 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
         }
         drop_temp_dir_force(s, ctx.auto, ctx.root);
         return 0;
+    }
+
+    // the agent's cue: a text file even when there was nothing to strip
+    if paths.is_empty() {
+        write_no_subs_alpha(&outdir, &descriptions, s);
     }
 
     // No text means no summary. The audio-only run is offered, never
@@ -2445,6 +2488,7 @@ mod tests {
         std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
         world.probe_answers.push_back(("2026.08.19".to_string(), 0));
         let lines = Arc::clone(&world.lines);
+        let outdir2 = outdir.clone();
         let calls: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&calls);
         let mut rt = RunRt {
@@ -2454,6 +2498,11 @@ mod tests {
                 let (stdout, stderr, rc) = if has("--print") {
                     ("NA\n".to_string(), Vec::new(), 0)
                 } else if has("--write-subs") {
+                    std::fs::write(
+                        resolve::py_path_join(&outdir2, "video.description"),
+                        "links and context\n",
+                    )
+                    .unwrap();
                     (
                         String::new(),
                         b"ERROR: no subtitles for that video\n".to_vec(),
@@ -2504,6 +2553,16 @@ mod tests {
         );
         assert!(!printed.contains("summary - sound saved"), "{printed}");
         assert_eq!(config::get(&s, "run_mode"), None);
+        assert_eq!(
+            std::fs::read_to_string(resolve::py_path_join(&outdir, "video.en - alpha.txt"))
+                .unwrap(),
+            "no subtitles available\n",
+            "the no-subs run leaves the alpha cue"
+        );
+        assert!(
+            std::path::Path::new(&resolve::py_path_join(&outdir, "video.txt")).exists(),
+            "the description landed as .txt"
+        );
     }
 
     /// The summary prompt accepts y/yes/on/1 and skips on n/no/off/0,

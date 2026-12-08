@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+#### All platforms
+
+* A summary that finds no subtitle file leaves the alpha text in place. The file takes the name the stripper would have written, `<title>.<lang> - alpha.txt`, and holds one line, `no subtitles available`, so a reading agent can take the outcome from the file instead of the console.
+
+### Fixes
+
+#### All platforms
+
+* The summary prompt fits a narrow console. It read 68 columns and wrapped below 68; it now reads `no download possible - audio only for transcribing? y/n:` at 59 columns.
+* The summary prompt accepts `yes` and `no`, not only `y` and `n`.
+
 ## 2.14.0
 
 ### Changes
