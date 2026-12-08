@@ -746,3 +746,21 @@ pub const PRINTABLE_RANGES: &[(u32, u32)] = &[
     (0x31350, 0x323b0),
     (0xe0100, 0xe01f0),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::PRINTABLE_RANGES;
+    use crate::sha256::sha256_hex;
+
+    #[test]
+    fn printable_table_matches_the_reference_digest() {
+        let mut blob = String::new();
+        for (a, b) in PRINTABLE_RANGES {
+            blob.push_str(&format!("{a:08x}{b:08x}\n"));
+        }
+        assert_eq!(
+            sha256_hex(blob.as_bytes()),
+            "56fd2191e3fb8c13110e1f8be9c43755aaf81b071b9ad3240145f3ae5c598625"
+        );
+    }
+}
