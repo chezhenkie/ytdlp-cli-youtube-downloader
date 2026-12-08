@@ -241,28 +241,65 @@ fn stop_cleanup(s: &Obj, auto: Option<&str>, root: &str, since: f64) -> String {
 }
 
 /// FR-21: yt-dlp writes the info field as a fixed `...description` file;
-/// the field reads as a text file, so the successful run renames every
+/// the field reads as a text file, so the successful run renames the fresh
 /// `*.description` next to the media to `.txt` (best effort, silent).
-/// Returns the rename count.
-pub fn rename_descriptions(folder: &str) -> usize {
-    rename_description_files(folder).len()
+/// A snapshot taken before the pass keeps an unrelated file in a shared
+/// output folder out of the rename.
+pub struct DescriptionSnapshot(Vec<(String, f64)>);
+
+pub fn descriptions_snapshot(folder: &str) -> DescriptionSnapshot {
+    DescriptionSnapshot(description_files(folder))
 }
 
-/// The `.txt` paths a description rename produced, in directory order.
-fn rename_description_files(folder: &str) -> Vec<String> {
+/// The `.txt` paths a fresh description rename produced, in directory order.
+fn rename_fresh_descriptions(folder: &str, before: &DescriptionSnapshot) -> Vec<String> {
     let mut renamed = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|x| x.to_str()) == Some("description") {
-                let txt = path.with_extension("txt");
-                if std::fs::rename(&path, &txt).is_ok() {
-                    renamed.push(resolve::path_render(&txt.to_string_lossy()));
-                }
-            }
+    for (path, mtime) in description_files(folder) {
+        let fresh = match before.0.iter().find(|(seen, _)| seen == &path) {
+            Some((_, old)) => mtime > *old,
+            None => true,
+        };
+        if !fresh {
+            continue;
+        }
+        let txt = std::path::Path::new(&path).with_extension("txt");
+        if std::fs::rename(&path, &txt).is_ok() {
+            renamed.push(resolve::path_render(&txt.to_string_lossy()));
         }
     }
     renamed
+}
+
+/// The `.description` files `folder` holds with their mtimes.
+fn description_files(folder: &str) -> Vec<(String, f64)> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(_) => return Vec::new(),
+    };
+    let mut found: Vec<(String, f64)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        if path.extension().and_then(|x| x.to_str()) != Some("description") {
+            continue;
+        }
+        let Some(mtime) = resolve::mtime_from_meta(&meta) else {
+            continue;
+        };
+        found.push((resolve::path_render(&path.to_string_lossy()), mtime));
+    }
+    found
+}
+
+/// The bulk rename used by the selftest; production call sites use the
+/// snapshot form so an unrelated file in a shared folder is left alone.
+pub fn rename_descriptions(folder: &str) -> usize {
+    rename_fresh_descriptions(folder, &DescriptionSnapshot(Vec::new())).len()
 }
 
 /// One `*.part*` match (python `folder.glob("*.part*")`; fnmatch is
@@ -1052,6 +1089,7 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
         }
     }
 
+    let desc_before = descriptions_snapshot(&outdir);
     let started = now_secs();
     let spinner = term::pick_spinner();
     let mut st = tty::spinner_stage(
@@ -1080,7 +1118,7 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
     // FR-21: the description file lands as `.description`; the menu
     // field reads as text, so the successful run renames it to `.txt`
     if config::get(s, "info_field").is_some_and(config::py_truthy) {
-        rename_descriptions(&outdir);
+        rename_fresh_descriptions(&outdir, &desc_before);
     }
     drop_temp_dir_force(s, ctx.auto, ctx.root);
     0
@@ -1238,6 +1276,7 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     };
     let sub_started = now_secs();
     let sub_before = srtstripper::subs_snapshot(&outdir);
+    let desc_before = descriptions_snapshot(&outdir);
     let (mut rc, stopped, err, codes) =
         run_download(&binary, &sub_opts, Some(&st), ctx.use_color, rt);
     if stopped {
@@ -1287,7 +1326,7 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     // FR-22: the info field rides every summary pass - the description
     // carries the context and links the text is meant to explain - and
     // lands as `.txt` beside the text whatever the stored setting says.
-    let descriptions = rename_description_files(&outdir);
+    let descriptions = rename_fresh_descriptions(&outdir, &desc_before);
     let mut info_saved = !descriptions.is_empty();
     let mut text_saved = false;
     if rc == 0 {
@@ -1390,6 +1429,7 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
         Ok(opts) => opts,
         Err(shape) => return shape_abort(shape),
     };
+    let desc_before_audio = descriptions_snapshot(&outdir);
     let started = now_secs();
     let spinner = term::pick_spinner();
     let mut st = tty::spinner_stage(
@@ -1413,7 +1453,7 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     }
     st.done(Some("summary - sound saved"));
     report_saved(ctx, &outdir, started);
-    info_saved |= rename_descriptions(&outdir) > 0;
+    info_saved |= !rename_fresh_descriptions(&outdir, &desc_before_audio).is_empty();
     if info_saved {
         print_out(
             &ctx.sink,
@@ -1709,6 +1749,22 @@ mod tests {
                 .unwrap()
                 .ends_with("movie.mp4")
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rename_descriptions_touches_only_fresh_files() {
+        let dir = scratch("desc");
+        let dir_text = dir.to_string_lossy().into_owned();
+        std::fs::write(dir.join("notes.description"), b"old").unwrap();
+        let before = descriptions_snapshot(&dir_text);
+        std::fs::write(dir.join("video [id].description"), b"new").unwrap();
+        let renamed = rename_fresh_descriptions(&dir_text, &before);
+        assert_eq!(renamed.len(), 1);
+        assert!(dir.join("video [id].txt").exists());
+        assert!(!dir.join("video [id].description").exists());
+        assert!(dir.join("notes.description").exists());
+        assert!(!dir.join("notes.txt").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
