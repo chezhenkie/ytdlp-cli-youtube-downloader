@@ -19,10 +19,21 @@ package manager (on Alpine, apk add yt-dlp pulls ffmpeg with it).
    https://github.com/yt-dlp/yt-dlp
    The bundled copy is the official onedir build - `bin/yt-dlp[.exe]` plus its
    `_internal` runtime folder - unpacked from the yt-dlp release zip unchanged;
-   menu item 13 replaces the pair as a tree. It ships its own
+   menu item 12 replaces the pair as a tree. It ships its own
    THIRD_PARTY_LICENSES.txt listing every library inside it. That file is part
    of yt-dlp's own distribution and is not reproduced here. In the linux-musl bundle yt-dlp is not bundled at all; the
    system's own copy and its license file apply.
+   Release 2026.08.19, pinned per platform:
+   - Windows (x64): yt-dlp_win.zip,
+     sha256 30b4c14aafab6082becff7881e41b76df46dc43ea7633479410a91e29da492bf
+   - Windows (arm64): yt-dlp_win_arm64.zip,
+     sha256 2ad49db7429a6204721f711a44199a8c9fa8d5df2183dd7fedc4ef6c9e2e50d3
+   - Linux (x64): yt-dlp_linux.zip,
+     sha256 32e72032766bef9199d99d15beb69fd52e46df8f8b06f0d8745db59e04d339e9
+   - Linux (arm64): yt-dlp_linux_aarch64.zip,
+     sha256 4e27ad43f3a34bacffd078694eb3edbb4e3b378e7da44edab2be02e98555516e
+   - macOS (arm64): yt-dlp_macos.zip,
+     sha256 07e54b0865303c864006925913bce2604f8ee8cc6f18699bac9c309f9328a6d8
 
 3. ffmpeg - merging, audio extraction and subtitle conversion
    Present in every glibc bundle and in the macOS pkg; the linux-musl bundles

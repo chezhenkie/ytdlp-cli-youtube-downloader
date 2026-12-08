@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/chezhenkie/ytsumrizer/main/install.sh | sh
 #
 # Options (when piped, pass them after sh -s --):
-#   --version V   install release V (like v2.3.0) instead of the latest
+#   --version V   install release V (like v2.15.0) instead of the latest
 #   --uninstall   remove the tree and the ytsumrizer link
 #
 # On musl systems (Alpine) the musl bundle is installed automatically: the
@@ -44,7 +44,7 @@ while [ $# -gt 0 ]; do
 			echo "install.sh: $1 is ignored - the bundle always includes ffmpeg" >&2
 			;;
 		--version)
-			[ $# -ge 2 ] || die "--version needs a value like v2.3.0"
+			[ $# -ge 2 ] || die "--version needs a value like v2.15.0"
 			version=$2
 			shift
 			;;

@@ -26,7 +26,7 @@ For a single run without the menu:
 ytsumrizer https://youtu.be/xxxx
 ```
 
-One-shot overrides: `-f` container, `-r` height, `-a` audio only, `--af` audio format, `-o` output folder, `--template` filename template, `--subs` and `--playlist`. They apply to that run and are never saved. `ytsumrizer --check` prints the paths and versions the run would use.
+One-shot overrides: `-f` container, `-r` height, `-a` audio only, `--af` audio format, `-o` output folder, `--template` filename template, `--subs` and `--playlist`. They apply to that run and are never saved. `ytsumrizer --check` prints the resolved paths and the yt-dlp check result.
 
 Output goes to `ytsumrizer-downloads` on the desktop when a desktop folder is known, otherwise in Downloads, otherwise beside the program. Row 5 changes the folder, and a saved folder is used as given. Escape during a download removes the partial files.
 
@@ -53,7 +53,7 @@ Output goes to `ytsumrizer-downloads` on the desktop when a desktop folder is kn
 
 ### Windows
 
-Download the setup and run it. It installs for the current user without an administrator prompt, puts the program in `%LOCALAPPDATA%\Programs\ytsumrizer`, adds that folder to PATH and creates a Start Menu entry. The file is unsigned, so SmartScreen may warn: More info, then Run anyway. Remove it from Windows Settings > Apps, or with the Start Menu uninstaller. The zip needs no install: unpack it and run `ytsumrizer.exe` from any folder.
+Download the setup and run it. It installs for the current user without an administrator prompt, puts the program in `%LOCALAPPDATA%\Programs\ytsumrizer`, adds that folder to PATH and creates a Start Menu entry. The file is unsigned, so SmartScreen may warn: More info, then Run anyway. Remove it from Windows Settings > Apps, or run the uninstaller in the install folder. The zip needs no install: unpack it and run `ytsumrizer.exe` from any folder.
 
 On arm64, unpack the arm64 zip and run `ytsumrizer.exe`; there is no arm64 installer.
 
@@ -69,7 +69,7 @@ Unpack a tar.gz and run `./ytsumrizer`, or use the installer:
 curl -fsSL https://raw.githubusercontent.com/chezhenkie/ytsumrizer/main/install.sh | sh
 ```
 
-It fetches the newest release, checks the digest, unpacks to `~/.local/share/ytsumrizer` and links `~/.local/bin/ytsumrizer`. Nothing runs as root. `sh -s -- --version <tag>` pins a release and `sh -s -- --uninstall` removes the tree and the link. On musl systems the script takes the musl bundle; `apk add yt-dlp` provides yt-dlp, ffmpeg and the JS runtime.
+It fetches the newest release, checks the digest, unpacks to `~/.local/share/ytsumrizer` and links `~/.local/bin/ytsumrizer`. Nothing runs as root. `sh -s -- --version <tag>` pins a release from v2.15.0 on (older tags carry the ytdlp-cli asset names) and `sh -s -- --uninstall` removes the tree and the link. On musl systems the script takes the musl bundle; `apk add yt-dlp` provides yt-dlp, ffmpeg and the JS runtime.
 
 ## Bundles
 
@@ -98,7 +98,7 @@ bin/srtstripper.exe
 resources/
 ```
 
-`ytsumrizer.exe` is the program, and `config/settings.json` holds the menu defaults. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
+`ytsumrizer.exe` is the program, and `config/settings.json` holds the menu defaults; the file is created on the first run. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
 
 `bin/_internal` is the Python runtime yt-dlp runs on: the interpreter, its standard library, certificates and the modules it imports. yt-dlp is a Python program, so its official build ships that runtime beside the launcher; the installer or archive installs it once, and yt-dlp starts from it directly. It is private to this folder and must stay beside the launcher: nothing is installed system-wide, no background process runs, and removing the folder removes all of it.
 
@@ -120,7 +120,7 @@ The interactive process flow is published at [chezhenkie.github.io/ytsumrizer](h
 
 ## Checksums
 
-Every release publishes the sizes and sha256 digests of its files in `RELEASE-NOTES.md`; `install.sh` and the cli updater check what they take. No release publishes a bare cli image, so the updater lifts the cli out of the platform bundle.
+Every release publishes the sizes and sha256 digests of its files in `RELEASE-NOTES.md`; `install.sh` and the cli updater check what they take. No release since v2.1.1 publishes a bare cli image, so the updater lifts the cli out of the platform bundle.
 
 The bundled yt-dlp is the official onedir build for the platform. The bundled ffmpeg is the pinned shaka-project/static-ffmpeg-binaries build for the platform; `THIRD-PARTY-NOTICES.md` in each bundle names the exact asset and digest. The musl bundles ship neither.
 
@@ -168,4 +168,4 @@ yt-dlp, which performs the download, is Unlicense, a public-domain dedication, a
 
 The Windows zip, the setup, the Windows arm64 zip, the two Linux glibc tars and the macOS pkg carry ffmpeg under the GNU General Public License version 2 or later, with parts under version 3 or later. `GPL-2.0.txt` and `GPL-3.0.txt` ship with it, and `THIRD-PARTY-NOTICES.md` points at the source for each build.
 
-The musl bundles carry no third-party binaries; yt-dlp and ffmpeg are the system packages.
+The musl bundles carry no ffmpeg and no yt-dlp; those are the system packages.
