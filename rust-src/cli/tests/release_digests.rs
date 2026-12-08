@@ -49,9 +49,7 @@ fn digest_rows(text: &str) -> Vec<(String, String)> {
             continue;
         };
         let is_digest = digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit());
-        // the published v2.14.1 notes still carry the earlier names
-        let ours = name.starts_with("ytsumrizer-v") || name.starts_with("ytdlp-cli-v");
-        if is_digest && ours {
+        if is_digest && name.starts_with("ytsumrizer-v") {
             rows.push((digest.to_string(), name.to_string()));
         }
     }
@@ -67,13 +65,11 @@ fn release_pin(text: &str) -> Option<String> {
             !(c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' || c == '<' || c == '>')
         }) {
             let lower = token.to_ascii_lowercase();
-            let versioned = ["ytsumrizer-v", "ytdlp-cli-v"].iter().any(|prefix| {
-                lower.starts_with(prefix)
-                    && lower
-                        .as_bytes()
-                        .get(prefix.len())
-                        .is_some_and(|b| b.is_ascii_digit())
-            });
+            let versioned = lower.starts_with("ytsumrizer-v")
+                && lower
+                    .as_bytes()
+                    .get("ytsumrizer-v".len())
+                    .is_some_and(|b| b.is_ascii_digit());
             let digest = token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit());
             if versioned || digest {
                 return Some(line.to_string());
