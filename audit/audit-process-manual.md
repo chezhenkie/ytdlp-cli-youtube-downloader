@@ -1,0 +1,73 @@
+# Audit process manual
+
+Applies to any existing codebase or subsystem that needs an audit before further work: rewrite, hardening, publication, or a migration. The process is code-first, then documents, then triage, then execution. It runs in one session per scope, or one session per pass when the scope is split.
+
+## Scope and passes
+
+Define the scope as a component boundary, meaning the files that ship and run together: a plugin and its patch script, a service and its container, a module and its tests. The boundary includes the built binaries, the installer's generated files and scheduled tasks or units, and the release archive; source and docs alone are not the component.
+Record the boundary and what is explicitly out of scope before reading code. Between the start of step 1 and plan acceptance the tree is frozen; only reproduction tooling may be added, and it stays outside the audit folder.
+
+When the scope is too large for one sitting, split it into passes along component boundaries, not along dimensions:
+
+- Pass A: component one, all four lenses.
+- Pass B: component two, all four lenses.
+
+A pass divides step 1 only and must fit one session; steps 0, 2, 3, 4 and 5 run once over the whole scope.
+
+Run four lenses inside every pass:
+
+- Security: input trust, filesystem and network reach, credentials, injection, resource exhaustion.
+- Compliance: rules the product promised, licenses, privacy, retention, platform constraints, and the public surface: code, marker values and report labels use only generic product names; an external component is named only in its own contract file, never as a code entity. In step 1 this covers only what the code itself promises; the full document comparison is step 2.
+- Performance: cost per event, allocations, buffers, timeouts, concurrency limits.
+- Quality: correctness of the happy path, error paths, dead code, naming, test strength, documented vs actual behavior.
+
+Reason for component splitting: a dimension split reads every file twice and separates findings that interact. Attachment caps are performance and security at once. Link filtering is compliance and security at once. A buffer is performance and correctness at once. Dimension splits push those to the seam between two documents, where they get lost. Compliance is doc-vs-code by nature, so the full comparison is a lens in step 2, not a pass of its own.
+
+## Steps
+
+Each step is a single session, show list of findings at end of step to user. Triage session is discussed with user after triage run.
+
+**0.** Audit pre-prep. Tasks before the workspace is ready for step 1: matching all documents to code, checking all documents for stale or erroneous claims, cleaning up the workspace, pruning git, and checking that everything is committed or pushed.
+
+**1.** Code-first pass. Read the code and scripts only. No handoff, no design docs, no spec, no changelog. This is deliberate: the point is to find what the code actually does before being told what it is supposed to do. Write the audit document with findings per component. Every finding names file and line, severity, and the reason it matters.
+
+Artifact check: record the built binary's hash and PE subsystem. Every claim about console or GUI, service, startup or version is checked against the built artifact or a run; a source comment is not evidence.
+
+Layer check: every wrapper, script, task, shim, legacy cleanup or generated file names its writer, its consumer and the failure it prevents. A legacy cleanup with no writer or live artifact, or a reason the artifact contradicts, is a finding. A documented external contract is data, not a repo entity.
+
+**2.** Document cross-check. Read the handoff, the docs, the specs, and the changelog. Compare every claim against the code and the artifact. Run every documented install and startup command in a scratch root and compare the generated files, tasks or units and processes. Append contradicting findings to the same audit document. A documented behavior the code does not implement is a finding, not a docs edit.
+
+**3.** Critical triage. Re-read the audit document against itself. Drop duplicates, merge related items, re-rank by severity and cost, and reject findings that do not survive the code. Write a second document containing only accepted items. Each item names an id, severity, the findings it closes, the change, the files touched, the test, live check or build check that proves it, the risk of doing it, and the decision.
+Every finding maps to exactly one item or gets one rejected line with the reason; the plan ends with a totals table that reconciles to the code document. The audit document stays as the record; the plan document is what gets executed.
+
+**4.** Execute the plan. One commit per item or per coherent group. After any change, rerun the checks that would fail if it regressed: tests, verifier, link check, health check. A change that touches a running system also needs the live check. Stop and report if a check fails; do not stack a second fix on an unverified one.
+
+**5.** Post-audit document check. Repeat step 0 and the artifact and scratch-install checks: match all documents to code and the shipped artifact, check every document for stale or erroneous claims, clean up the workspace, and check that everything is committed or pushed.
+
+## Artifacts
+
+- `audit-<scope>-code.md` - steps 1 and 2, findings only, no fixes
+- `audit-<scope>-plan.md` - step 3, triaged and accepted items only, with the rejected lines and the closure table
+- commits - step 4, each naming the item it closes
+
+Keep both documents in the repository's audit folder, not on a desktop or in chat.
+
+## Evidence rules
+
+- Every finding names file and line. No finding without a reproduction or a quoted line.
+- A quoted line proves only the source text; runtime behavior, install output and startup need a command output from the artifact or a scratch install.
+- No fix is designed in step 1. Step 1 observes.
+- A finding rejected in triage gets one line saying why, so it is not re-raised next session.
+- No change lands in step 4 without a test, live check or build check that fails when the change is reverted.
+- Numbers come from a command, not from memory: test counts, sizes, timings, versions.
+- Quote the minimum; a live secret is named by location and length, never by its characters.
+- Severity is fixed by effect, not feeling:
+  - Critical: data loss, credential exposure, remote execution, or a silent wrong result on the main path.
+  - High: a false documented guarantee, or a failure that needs manual repair. A false comment or design note that states a runtime property is a false documented guarantee.
+  - Medium: bounded wrong behavior, or an exposure with a precondition.
+  - Low: hygiene with no visible effect today.
+  - Note: a decision, risk or observation, not a defect.
+
+## Session boundary
+
+If the audit cannot finish in one session, stop at the end of a step, not in the middle of one. The handoff then carries: the scope, which steps are closed, the path of both documents, and the next step. A half-written audit document is worse than none.
