@@ -947,8 +947,8 @@ mod tests {
             use std::sync::atomic::{AtomicUsize, Ordering};
             static N: AtomicUsize = AtomicUsize::new(0);
             let n = N.fetch_add(1, Ordering::SeqCst);
-            let dir =
-                std::env::temp_dir().join(format!("ytdlp-menu-test-{}-{n}", std::process::id()));
+            let dir = std::env::temp_dir()
+                .join(format!("ytsumrizer-menu-test-{}-{n}", std::process::id()));
             std::fs::create_dir_all(&dir).expect("temp dir");
             Self { dir }
         }
@@ -1350,7 +1350,7 @@ mod tests {
         };
         assert!(matches!(outcome, ActOutcome::Repaint(false)));
         assert_eq!(got.as_deref(), Some("https://youtu.be/abc"));
-        assert!(rec.text().contains("yt-dlp cli  v2.0.2"), "menu repainted");
+        assert!(rec.text().contains("ytsumrizer  v2.0.2"), "menu repainted");
         assert!(reader.prompts.is_empty(), "no extra read");
     }
 
@@ -1416,7 +1416,7 @@ mod tests {
             Some(("https://youtu.be/abc".to_string(), DownloadMode::Summary))
         );
         let text = rec.text();
-        assert!(text.contains("yt-dlp cli  v2.0.2"), "menu repainted");
+        assert!(text.contains("ytsumrizer  v2.0.2"), "menu repainted");
         assert!(text.contains("summary: subtitles to text first"), "{text}");
         assert!(reader.prompts.is_empty(), "no extra read");
     }
@@ -1468,7 +1468,7 @@ mod tests {
                 "{key}"
             );
             assert!(
-                rec.text().contains("yt-dlp cli  v2.0.2"),
+                rec.text().contains("ytsumrizer  v2.0.2"),
                 "{key}: menu repainted"
             );
             assert_eq!(config::get(&s, "run_mode"), None, "{key}: mode not stored");
@@ -1744,7 +1744,7 @@ mod tests {
             ScriptItem::Escape,
             ScriptItem::Line("14".to_string()),
         ]);
-        let headers_with = with_escape.matches("yt-dlp cli  v1.5.0").count();
+        let headers_with = with_escape.matches("ytsumrizer  v1.5.0").count();
         assert_eq!(headers_with, 5, "boot + 3 batch paints + escape wipe");
 
         // the same session without the escape never repaints again
@@ -1755,7 +1755,7 @@ mod tests {
             ScriptItem::Line(String::new()),
             ScriptItem::Line("14".to_string()),
         ]);
-        let headers_without = no_escape.matches("yt-dlp cli  v1.5.0").count();
+        let headers_without = no_escape.matches("ytsumrizer  v1.5.0").count();
         assert_eq!(headers_without, 4, "boot + 3 batch paints");
     }
 
@@ -1848,7 +1848,7 @@ mod tests {
             0
         );
         assert_eq!(
-            rec.text().matches("yt-dlp cli  v1.5.0").count(),
+            rec.text().matches("ytsumrizer  v1.5.0").count(),
             2,
             "GoBack repaints the menu"
         );

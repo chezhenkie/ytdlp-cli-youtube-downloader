@@ -1,4 +1,4 @@
-# Requirements - yt-dlp cli
+# Requirements - ytsumrizer
 
 What a machine needs to run a release bundle. Installation steps are in `README.md`; archive sizes and digests are in `RELEASE-NOTES.md`.
 
@@ -22,7 +22,7 @@ What a machine needs to run a release bundle. Installation steps are in `README.
 ## Disk
 
 - The installed bundle is larger than the archive because it carries yt-dlp's `_internal` Python tree and ffmpeg. The release notes list the archive size for each platform.
-- The output folder must have room for the files being downloaded and for the `.ytdlp-tmp` work folder during a run. The work folder is removed when the run ends.
+- The output folder must have room for the files being downloaded and for the `.ytsumrizer-tmp` work folder during a run. The work folder is removed when the run ends.
 - The program folder must be writable: `config/settings.json` is written beside the executable, and a self-update replaces the executable.
 
 ## Network
@@ -39,13 +39,13 @@ What a machine needs to run a release bundle. Installation steps are in `README.
 
 ## Permissions
 
-- Windows: no administrator for the setup. It installs into `%LOCALAPPDATA%\Programs\ytdlp-cli`, adds that folder to the user PATH and creates a Start Menu entry. An unpacked zip needs a writable folder.
-- Linux: no root for `install.sh`. It needs `curl`, `tar`, `awk` and `sha256sum` or `shasum`, installs into `~/.local/share/ytdlp-cli` and links `~/.local/bin/ytdlp`; `~/.local/bin` must be on PATH. Installing yt-dlp on musl with `apk` needs root or sudo.
-- macOS: the pkg needs an administrator account, installs into `/usr/local/ytdlp-cli` and links `/usr/local/bin/ytdlp`. The postinstall gives the tree to the console user so settings and updates can be written. Removal: `sudo /usr/local/ytdlp-cli/uninstall-macos.sh`.
+- Windows: no administrator for the setup. It installs into `%LOCALAPPDATA%\Programs\ytsumrizer`, adds that folder to the user PATH and creates a Start Menu entry. An unpacked zip needs a writable folder.
+- Linux: no root for `install.sh`. It needs `curl`, `tar`, `awk` and `sha256sum` or `shasum`, installs into `~/.local/share/ytsumrizer` and links `~/.local/bin/ytsumrizer`; `~/.local/bin` must be on PATH. Installing yt-dlp on musl with `apk` needs root or sudo.
+- macOS: the pkg needs an administrator account, installs into `/usr/local/ytsumrizer` and links `/usr/local/bin/ytsumrizer`. The postinstall gives the tree to the console user so settings and updates can be written. Removal: `sudo /usr/local/ytsumrizer/uninstall-macos.sh`.
 - The Windows setup and the macOS pkg are unsigned. Windows SmartScreen needs More info > Run anyway; macOS needs System Settings > Privacy & Security > Open Anyway at first launch.
 
 ## Build from source
 
 - The pinned Rust toolchain 1.98.0, installed by rustup from `rust-src/rust-toolchain.toml`.
-- From `rust-src/`, `cargo build --release -p ytdlp-cli` writes `target/release/ytdlp` (`ytdlp.exe` on Windows).
+- From `rust-src/`, `cargo build --release -p ytsumrizer` writes `target/release/ytsumrizer` (`ytsumrizer.exe` on Windows).
 - The width-table and PE import checks in CI run on Python 3.14; a normal build and the Rust tests do not need Python.

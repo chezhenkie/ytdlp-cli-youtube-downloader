@@ -21,7 +21,7 @@ use crate::config::{AUDIO_FORMATS, CONTAINERS, RESOLUTIONS};
 use crate::pytext::py_repr_str;
 
 /// The parser's description line.
-pub const DESCRIPTION: &str = "yt-dlp CLI wrapper";
+pub const DESCRIPTION: &str = "youtube summarizer downloader";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Dest {
@@ -497,20 +497,20 @@ mod tests {
     use super::*;
 
     fn help_78() -> String {
-        format_help("ytdlp.py", 78)
+        format_help("ytsumrizer.py", 78)
     }
 
     #[test]
     fn help_at_78_matches_the_reference_capture() {
         let expected = concat!(
-            "usage: ytdlp.py [-h] [-a] [-f {mp4,mkv,webm,best}]\n",
-            "                [-r {2160,1440,1080,720,480,360,best}]\n",
-            "                [--af {mp3,m4a,opus,wav,best}] [-o OUTDIR]\n",
-            "                [--template TEMPLATE] [--subs] [--playlist] [--menu] [--check]\n",
-            "                [--update] [--selftest]\n",
-            "                [url]\n",
+            "usage: ytsumrizer.py [-h] [-a] [-f {mp4,mkv,webm,best}]\n",
+            "                     [-r {2160,1440,1080,720,480,360,best}]\n",
+            "                     [--af {mp3,m4a,opus,wav,best}] [-o OUTDIR]\n",
+            "                     [--template TEMPLATE] [--subs] [--playlist] [--menu]\n",
+            "                     [--check] [--update] [--selftest]\n",
+            "                     [url]\n",
             "\n",
-            "yt-dlp CLI wrapper\n",
+            "youtube summarizer downloader\n",
             "\n",
             "positional arguments:\n",
             "  url                   download this URL with saved defaults\n",
@@ -539,19 +539,21 @@ mod tests {
     #[test]
     fn help_at_38_matches_the_reference_capture() {
         let expected = concat!(
-            "usage: ytdlp.py [-h] [-a]\n",
-            "                [-f {mp4,mkv,webm,best}]\n",
-            "                [-r {2160,1440,1080,720,480,360,best}]\n",
-            "                [--af {mp3,m4a,opus,wav,best}]\n",
-            "                [-o OUTDIR]\n",
-            "                [--template TEMPLATE]\n",
-            "                [--subs] [--playlist]\n",
-            "                [--menu] [--check]\n",
-            "                [--update]\n",
-            "                [--selftest]\n",
-            "                [url]\n",
+            "usage: ytsumrizer.py [-h] [-a]\n",
+            "                     [-f {mp4,mkv,webm,best}]\n",
+            "                     [-r {2160,1440,1080,720,480,360,best}]\n",
+            "                     [--af {mp3,m4a,opus,wav,best}]\n",
+            "                     [-o OUTDIR]\n",
+            "                     [--template TEMPLATE]\n",
+            "                     [--subs]\n",
+            "                     [--playlist]\n",
+            "                     [--menu]\n",
+            "                     [--check]\n",
+            "                     [--update]\n",
+            "                     [--selftest]\n",
+            "                     [url]\n",
             "\n",
-            "yt-dlp CLI wrapper\n",
+            "youtube summarizer downloader\n",
             "\n",
             "positional arguments:\n",
             "  url             download this URL\n",
@@ -583,18 +585,18 @@ mod tests {
             "  --selftest      run built-in logic\n",
             "                  tests\n",
         );
-        assert_eq!(format_help("ytdlp.py", 38), expected);
+        assert_eq!(format_help("ytsumrizer.py", 38), expected);
     }
 
-    /// The full width sweep digest: the reference's `-h` output for every
-    /// formatter width 11..=200, LF-normalized, separated by `==W==\n`;
-    /// probed from the real CLI 2026-10-15 (CPython 3.14.6 COLUMNS=w+2,
-    /// `\r\n` normalized to `\n`).
+    /// The full width sweep digest: the `-h` output for every formatter
+    /// width 11..=200, LF-normalized, separated by `==W==\n`. The parser
+    /// and wrapping still match the reference; the description line now
+    /// carries the product text.
     #[test]
     fn help_width_sweep_matches_the_reference_digest() {
         let mut blob: Vec<u8> = Vec::new();
         for w in 11..=200i64 {
-            blob.extend_from_slice(format_help("ytdlp.py", w).as_bytes());
+            blob.extend_from_slice(format_help("ytsumrizer.py", w).as_bytes());
             blob.extend_from_slice(format!("=={w}==\n").as_bytes());
         }
         // dev aid: dump the local blob to diff against the reference probe
@@ -603,13 +605,13 @@ mod tests {
         }
         assert_eq!(
             crate::sha256::sha256_hex(&blob),
-            "68a3325d83e53008fd041656c5d2613dbb0e1aa21f824bd1dbd15b0ce0debef7"
+            "f082d00f1d01a6d6240d556e27dbb0d322f85102391f16878d4cbe0f3e53931f"
         );
     }
 
     fn parse_at(args: &[&str]) -> Outcome {
         let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
-        parse("ytdlp.py", &owned, 78)
+        parse("ytsumrizer.py", &owned, 78)
     }
 
     fn error_of(args: &[&str]) -> String {
@@ -627,56 +629,56 @@ mod tests {
     fn error_texts_match_the_reference_probes() {
         assert_eq!(
             error_of(&["-f", "junk"]).trim_end(),
-            "ytdlp.py: error: argument -f/--format: invalid choice: 'junk' \
+            "ytsumrizer.py: error: argument -f/--format: invalid choice: 'junk' \
              (choose from mp4, mkv, webm, best)"
         );
         assert_eq!(
             error_of(&["--nope", "notaurl"]).trim_end(),
-            "ytdlp.py: error: unrecognized arguments: --nope"
+            "ytsumrizer.py: error: unrecognized arguments: --nope"
         );
         assert_eq!(
             error_of(&["a", "b"]).trim_end(),
-            "ytdlp.py: error: unrecognized arguments: b"
+            "ytsumrizer.py: error: unrecognized arguments: b"
         );
         assert_eq!(
             error_of(&["-weird"]).trim_end(),
-            "ytdlp.py: error: unrecognized arguments: -weird"
+            "ytsumrizer.py: error: unrecognized arguments: -weird"
         );
         assert_eq!(
             error_of(&["-f"]).trim_end(),
-            "ytdlp.py: error: argument -f/--format: expected one argument"
+            "ytsumrizer.py: error: argument -f/--format: expected one argument"
         );
         assert_eq!(
             error_of(&["-o", "-zzz", "notaurl"]).trim_end(),
-            "ytdlp.py: error: argument -o/--outdir: expected one argument"
+            "ytsumrizer.py: error: argument -o/--outdir: expected one argument"
         );
         assert_eq!(
             error_of(&["--template", "-a", "notaurl"]).trim_end(),
-            "ytdlp.py: error: argument --template: expected one argument"
+            "ytsumrizer.py: error: argument --template: expected one argument"
         );
         assert_eq!(
             error_of(&["--template", "-nope", "notaurl"]).trim_end(),
-            "ytdlp.py: error: argument --template: expected one argument"
+            "ytsumrizer.py: error: argument --template: expected one argument"
         );
         assert_eq!(
             error_of(&["--template", "--", "notaurl"]).trim_end(),
-            "ytdlp.py: error: argument --template: expected one argument"
+            "ytsumrizer.py: error: argument --template: expected one argument"
         );
         assert_eq!(
             error_of(&["--subs=1"]).trim_end(),
-            "ytdlp.py: error: argument --subs: ignored explicit argument '1'"
+            "ytsumrizer.py: error: argument --subs: ignored explicit argument '1'"
         );
         assert_eq!(
             error_of(&["--a", "notaurl"]).trim_end(),
-            "ytdlp.py: error: ambiguous option: --a could match --audio, --af"
+            "ytsumrizer.py: error: ambiguous option: --a could match --audio, --af"
         );
         assert_eq!(
             error_of(&["--s", "notaurl"]).trim_end(),
-            "ytdlp.py: error: ambiguous option: --s could match --subs, --selftest"
+            "ytsumrizer.py: error: ambiguous option: --s could match --subs, --selftest"
         );
         assert_eq!(
             error_of(&["-f", "junk", "-h"]).trim_end(),
-            "ytdlp.py: error: argument -f/--format: invalid choice: 'junk' \
+            "ytsumrizer.py: error: argument -f/--format: invalid choice: 'junk' \
              (choose from mp4, mkv, webm, best)"
         );
     }
@@ -686,11 +688,11 @@ mod tests {
         // hostile argv: argparse rejects before any url is taken
         assert_eq!(
             error_of(&["--nope", "notaurl"]).trim_end(),
-            "ytdlp.py: error: unrecognized arguments: --nope"
+            "ytsumrizer.py: error: unrecognized arguments: --nope"
         );
         assert_eq!(
             error_of(&["-weird"]).trim_end(),
-            "ytdlp.py: error: unrecognized arguments: -weird"
+            "ytsumrizer.py: error: unrecognized arguments: -weird"
         );
         // accepted argv: the url the parser hands over (probed through
         // the CLI's not-a-URL echo)

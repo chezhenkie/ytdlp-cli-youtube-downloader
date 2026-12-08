@@ -824,7 +824,7 @@ fn print_out(sink: &SharedSink, text: &str) {
 
 fn shape_abort(shape: ShapeKind) -> i32 {
     tty::write_stderr(&format!(
-        "ytdlp: settings value refused with python shape {}\n",
+        "ytsumrizer: settings value refused with python shape {}\n",
         shape.token()
     ));
     1
@@ -872,11 +872,11 @@ fn preflight(s: &Obj, ctx: &mut DownloadCtx, kind: &str) -> Result<(String, Opti
         return Err(2);
     }
     let ffs = if ffdir.is_some() {
-        "yt-dlp, ytdlp-cli, ffmpeg are all present".to_string()
+        "yt-dlp, ytsumrizer, ffmpeg are all present".to_string()
     } else if kind == "audio only" {
-        "yt-dlp, ytdlp-cli are present, ffmpeg is missing - saving original audio".to_string()
+        "yt-dlp, ytsumrizer are present, ffmpeg is missing - saving original audio".to_string()
     } else {
-        "yt-dlp, ytdlp-cli are present, ffmpeg is missing - single best file".to_string()
+        "yt-dlp, ytsumrizer are present, ffmpeg is missing - single best file".to_string()
     };
     st.done(Some(&ffs));
     Ok((binary, ffdir))
@@ -1659,7 +1659,8 @@ mod tests {
 
     /// A throwaway scratch dir per test.
     fn scratch(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("ytdlp-exec-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("ytsumrizer-exec-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

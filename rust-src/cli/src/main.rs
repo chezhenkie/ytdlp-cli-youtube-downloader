@@ -1,4 +1,4 @@
-//! ytdlp cli - native binary.
+//! ytsumrizer - native binary.
 //!
 //! Phase 8 wires the updaters: `--update` runs
 //! python's `update_all`, menu item 13 runs it inside the session, the
@@ -10,24 +10,24 @@
 
 use std::process::ExitCode;
 
-use ytdlp_cli::VERSION;
-use ytdlp_cli::cli_args::{self, Outcome};
-use ytdlp_cli::clipboard;
-use ytdlp_cli::config::{self, LoadOutcome, Obj, Value};
-use ytdlp_cli::exec;
-use ytdlp_cli::menu::{self, MenuErr};
-use ytdlp_cli::net::UreqHttp;
-use ytdlp_cli::resolve;
-use ytdlp_cli::selftest;
-use ytdlp_cli::term::{self, A_AMBER};
-use ytdlp_cli::tty::{self, Out};
-use ytdlp_cli::update::{self, UpdErr, UpdateCtx};
+use ytsumrizer::VERSION;
+use ytsumrizer::cli_args::{self, Outcome};
+use ytsumrizer::clipboard;
+use ytsumrizer::config::{self, LoadOutcome, Obj, Value};
+use ytsumrizer::exec;
+use ytsumrizer::menu::{self, MenuErr};
+use ytsumrizer::net::UreqHttp;
+use ytsumrizer::resolve;
+use ytsumrizer::selftest;
+use ytsumrizer::term::{self, A_AMBER};
+use ytsumrizer::tty::{self, Out};
+use ytsumrizer::update::{self, UpdErr, UpdateCtx};
 
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
         Err(msg) => {
-            tty::write_stderr(&format!("ytdlp: {msg}\n"));
+            tty::write_stderr(&format!("ytsumrizer: {msg}\n"));
             ExitCode::from(1)
         }
     }
@@ -477,7 +477,7 @@ fn run_menu(
     // one PATH scan each
     let which_memo = std::rc::Rc::new(std::cell::RefCell::new(WhichHits::new()));
     let world = menu::World {
-        version: ytdlp_cli::VERSION,
+        version: ytsumrizer::VERSION,
         root,
         config_path,
         is_windows,
@@ -577,7 +577,7 @@ fn run_menu(
 /// The `auto_outdir` memo answer for the quick path (the menu path keeps
 /// its own OutdirCache).
 fn exit_one(message: &str) -> ExitCode {
-    tty::write_stderr(&format!("ytdlp: {message}\n"));
+    tty::write_stderr(&format!("ytsumrizer: {message}\n"));
     ExitCode::from(1)
 }
 

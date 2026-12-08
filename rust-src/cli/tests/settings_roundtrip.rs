@@ -5,7 +5,7 @@
 //! git diff empty". Runs in CI like the other workspace tests.
 
 use std::path::{Path, PathBuf};
-use ytdlp_cli::config::{LoadOutcome, load_settings, render_settings_file, save_settings};
+use ytsumrizer::config::{LoadOutcome, load_settings, render_settings_file, save_settings};
 
 fn tracked_settings_json() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -18,8 +18,10 @@ fn tracked_settings_json_roundtrips_byte_exact() {
     let source = tracked_settings_json();
     let original = std::fs::read(&source).expect("tracked settings readable");
 
-    let work =
-        std::env::temp_dir().join(format!("ytdlp-settings-roundtrip-{}", std::process::id()));
+    let work = std::env::temp_dir().join(format!(
+        "ytsumrizer-settings-roundtrip-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).expect("temp dir");
     let copy = work.join("settings.json");

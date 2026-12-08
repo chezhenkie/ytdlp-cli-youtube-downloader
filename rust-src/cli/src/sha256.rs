@@ -258,8 +258,8 @@ mod tests {
     fn sha256_file_equals_the_buffer_digest() {
         // over the 64 KiB read boundary and past the padding block
         for len in [0usize, 1, 55, 64, 65, 65536, 131_073] {
-            let path =
-                std::env::temp_dir().join(format!("ytdlp-sha-file-{}-{len}", std::process::id()));
+            let path = std::env::temp_dir()
+                .join(format!("ytsumrizer-sha-file-{}-{len}", std::process::id()));
             let data: Vec<u8> = (0..len).map(|i| (i % 253) as u8).collect();
             std::fs::write(&path, &data).unwrap();
             assert_eq!(
@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn sha256_file_reports_a_missing_file() {
         let path =
-            std::env::temp_dir().join(format!("ytdlp-sha-missing-{}.bin", std::process::id()));
+            std::env::temp_dir().join(format!("ytsumrizer-sha-missing-{}.bin", std::process::id()));
         assert!(sha256_file(&path.to_string_lossy()).is_err());
     }
 }

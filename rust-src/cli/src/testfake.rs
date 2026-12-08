@@ -169,7 +169,7 @@ impl Out for LinesOut {
 /// process so parallel test binaries do not collide.
 pub fn scratch(tag: &str) -> String {
     let dir = std::env::temp_dir()
-        .join(format!("ytdlp-p8-{}-{tag}", std::process::id()))
+        .join(format!("ytsumrizer-p8-{}-{tag}", std::process::id()))
         .to_string_lossy()
         .into_owned();
     let _ = std::fs::remove_dir_all(&dir);

@@ -1,11 +1,11 @@
 #!/bin/sh
-# ytdlp-cli installer for Linux x86_64 and arm64 - no system package, no root.
+# ytsumrizer installer for Linux x86_64 and arm64 - no system package, no root.
 #
-#   curl -fsSL https://raw.githubusercontent.com/chezhenkie/ytdlp-cli-youtube-downloader/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/chezhenkie/ytsumrizer/main/install.sh | sh
 #
 # Options (when piped, pass them after sh -s --):
 #   --version V   install release V (like v2.3.0) instead of the latest
-#   --uninstall   remove the tree and the ytdlp link
+#   --uninstall   remove the tree and the ytsumrizer link
 #
 # On musl systems (Alpine) the musl bundle is installed automatically: the
 # cli only - yt-dlp and ffmpeg come from the system (apk add yt-dlp; the
@@ -13,12 +13,12 @@
 #
 # It downloads the bundle from the GitHub release, verifies its sha256 against
 # the Checksums block of that release's RELEASE-NOTES.md, unpacks it to
-# ~/.local/share/ytdlp-cli and links ~/.local/bin/ytdlp. An existing
+# ~/.local/share/ytsumrizer and links ~/.local/bin/ytsumrizer. An existing
 # config/settings.json survives a re-install.
 
 set -eu
 
-repo=chezhenkie/ytdlp-cli-youtube-downloader
+repo=chezhenkie/ytsumrizer
 github=https://github.com/$repo
 version=latest
 uninstall=no
@@ -28,7 +28,7 @@ usage() {
 usage: install.sh [--version vX.Y.Z] [--uninstall]
 
   --version V  install release V instead of the latest one
-  --uninstall  remove ~/.local/share/ytdlp-cli and the ~/.local/bin/ytdlp link
+  --uninstall  remove ~/.local/share/ytsumrizer and the ~/.local/bin/ytsumrizer link
 
 On musl (Alpine) the cli-only musl bundle is installed and yt-dlp comes from
 apk. The glibc bundle carries yt-dlp, ffmpeg and the srtstripper.
@@ -55,8 +55,8 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
-target=$HOME/.local/share/ytdlp-cli
-link=$HOME/.local/bin/ytdlp
+target=$HOME/.local/share/ytsumrizer
+link=$HOME/.local/bin/ytsumrizer
 
 if [ "$uninstall" = yes ]; then
 	rm -rf "$target"
@@ -103,7 +103,7 @@ else
 	base=$github/releases/download/$version
 fi
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/ytdlp-cli.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/ytsumrizer.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 trap 'rm -rf "$tmp"; exit 1' HUP INT TERM
 
@@ -111,7 +111,7 @@ echo "fetching the release notes ($version)"
 curl -fsSL "$base/RELEASE-NOTES.md" -o "$tmp/notes.md" \
 	|| die "cannot fetch RELEASE-NOTES.md - no network, or no such release?"
 
-row=$(grep -E "^[0-9a-f]{64}[[:space:]]+ytdlp-cli-v[0-9.]+-linux$arch$flavour\.tar\.gz$" "$tmp/notes.md") \
+row=$(grep -E "^[0-9a-f]{64}[[:space:]]+ytsumrizer-v[0-9.]+-linux$arch$flavour\.tar\.gz$" "$tmp/notes.md") \
 	|| die "no linux$arch$flavour bundle in the checksums of $version"
 [ "$(printf '%s\n' "$row" | awk 'END {print NR}')" = 1 ] \
 	|| die "the checksum block is ambiguous - refusing to guess"
@@ -139,10 +139,10 @@ set -- "$tmp"/x/*
 if [ $# -eq 1 ] && [ -d "$1" ]; then
 	payload=$1
 fi
-[ -f "$payload/ytdlp" ] || die "the archive does not look like a ytdlp-cli bundle"
+[ -f "$payload/ytsumrizer" ] || die "the archive does not look like a ytsumrizer bundle"
 
 mkdir -p "$HOME/.local/share" "$HOME/.local/bin"
-new=$HOME/.local/share/.ytdlp-cli.new.$$
+new=$HOME/.local/share/.ytsumrizer.new.$$
 rm -rf "$new"
 mv "$payload" "$new"
 if [ -d "$target/config" ]; then
@@ -152,7 +152,7 @@ fi
 rm -rf "$target"
 mv "$new" "$target"
 
-ln -sf "$target/ytdlp" "$link"
+ln -sf "$target/ytsumrizer" "$link"
 
 echo "installed $asset"
 echo "  tree: $target"
@@ -167,4 +167,4 @@ case :$PATH: in
 	*) echo "note: $HOME/.local/bin is not on PATH yet; add this to your shell rc:"
 	   echo '  export PATH="$HOME/.local/bin:$PATH"' ;;
 esac
-echo "run: ytdlp"
+echo "run: ytsumrizer"

@@ -125,7 +125,10 @@ mod tests {
 
     fn scratch(name: &str) -> String {
         let dir = std::env::temp_dir()
-            .join(format!("ytdlp-pyfs-test-{}-{name}", std::process::id()))
+            .join(format!(
+                "ytsumrizer-pyfs-test-{}-{name}",
+                std::process::id()
+            ))
             .to_string_lossy()
             .into_owned();
         let _ = std::fs::remove_dir_all(&dir);

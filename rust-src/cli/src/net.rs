@@ -305,7 +305,7 @@ mod tests {
 
     fn scratch(name: &str) -> String {
         let dir = std::env::temp_dir()
-            .join(format!("ytdlp-net-test-{}-{name}", std::process::id()))
+            .join(format!("ytsumrizer-net-test-{}-{name}", std::process::id()))
             .to_string_lossy()
             .into_owned();
         let _ = std::fs::remove_dir_all(&dir);
@@ -544,7 +544,7 @@ mod tests {
     /// that drops (not refuses) the address, which CI has no business
     /// spending. Run it by hand:
     ///
-    ///     cargo test -p ytdlp-cli --lib -- --ignored timeout_ceiling
+    ///     cargo test -p ytsumrizer --lib -- --ignored timeout_ceiling
     ///
     /// Measured 2026-10-15 on the WSL dev box: 6.01 s, `timeout: global`.
     /// CPython's `urlopen(timeout=6)` against the same address measured

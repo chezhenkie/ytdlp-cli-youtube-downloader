@@ -496,7 +496,7 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
     let stacked = resolve::py_path_join(&saved, resolve::TEMP_DIR_NAME);
     c.check(
         "temp_dir sits inside the output folder",
-        fixed_temp == stacked && resolve::TEMP_DIR_NAME == ".ytdlp-tmp",
+        fixed_temp == stacked && resolve::TEMP_DIR_NAME == ".ytsumrizer-tmp",
         &got_strs(&[&fixed_temp, &stacked]),
     );
 }
@@ -504,7 +504,7 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
 pub(super) fn section_info_field(c: &mut Checker<'_>) {
     // FR-21: the description file arrives as `.description` and the run
     // renames it to `.txt`; a media file and an unrelated file stay put
-    let wt = mkdtemp("ytdlp-info-");
+    let wt = mkdtemp("ytsumrizer-info-");
     let desc = resolve::py_path_join(&wt, "video [abc].description");
     let media = resolve::py_path_join(&wt, "video [abc].mp4");
     let other = resolve::py_path_join(&wt, "other.en.vtt");
@@ -534,7 +534,7 @@ pub(super) fn section_info_field(c: &mut Checker<'_>) {
 }
 
 pub(super) fn section_partials(c: &mut Checker<'_>) {
-    let wt = mkdtemp("ytdlp-wf-");
+    let wt = mkdtemp("ytsumrizer-wf-");
     let j = |name: &str| resolve::py_path_join(&wt, name);
     let fresh_paths: Vec<String> = vec![
         j("v.mp4.part"),
@@ -1017,19 +1017,19 @@ pub(super) fn section_menu(
     // bundle per platform carries the cli image, named for the tag.
     let api_ok = update::RELEASES_API.ends_with("/releases/latest")
         && update::RELEASES_API.contains("api.github.com")
-        && update::RELEASES_API.contains("ytdlp-cli-youtube-downloader");
+        && update::RELEASES_API.contains("ytsumrizer");
     let win = update::release_asset("windows", "x86_64", "2.6.1", false);
     let lin = update::release_asset("linux", "x86_64", "2.6.1", false);
     let musl = update::release_asset("linux", "x86_64", "2.6.1", true);
     let win_arm = update::release_asset("windows", "aarch64", "2.6.1", false);
     let lin_arm = update::release_asset("linux", "aarch64", "2.6.1", false);
     let musl_arm = update::release_asset("linux", "aarch64", "2.6.1", true);
-    let bundles_ok = win.as_deref() == Some("ytdlp-cli-v2.6.1-windows.zip")
-        && lin.as_deref() == Some("ytdlp-cli-v2.6.1-linux.tar.gz")
-        && musl.as_deref() == Some("ytdlp-cli-v2.6.1-linux-musl.tar.gz")
-        && win_arm.as_deref() == Some("ytdlp-cli-v2.6.1-windows-arm64.zip")
-        && lin_arm.as_deref() == Some("ytdlp-cli-v2.6.1-linux-arm64.tar.gz")
-        && musl_arm.as_deref() == Some("ytdlp-cli-v2.6.1-linux-arm64-musl.tar.gz")
+    let bundles_ok = win.as_deref() == Some("ytsumrizer-v2.6.1-windows.zip")
+        && lin.as_deref() == Some("ytsumrizer-v2.6.1-linux.tar.gz")
+        && musl.as_deref() == Some("ytsumrizer-v2.6.1-linux-musl.tar.gz")
+        && win_arm.as_deref() == Some("ytsumrizer-v2.6.1-windows-arm64.zip")
+        && lin_arm.as_deref() == Some("ytsumrizer-v2.6.1-linux-arm64.tar.gz")
+        && musl_arm.as_deref() == Some("ytsumrizer-v2.6.1-linux-arm64-musl.tar.gz")
         && update::release_asset("macos", "aarch64", "2.6.1", false).is_none();
     c.check(
         "cli update source is the releases api",
@@ -1077,7 +1077,7 @@ pub(super) fn section_parsers(c: &mut Checker<'_>, root: &str, image_path: &str,
     // never renamed the running image either (its dance wrote into
     // `<self>.new` and replaced a side name); the gate is scripted here
     // because a live-spawned gate would recurse (specsheet section 4)
-    let scratch = mkdtemp("ytdlp-index-");
+    let scratch = mkdtemp("ytsumrizer-index-");
     let target = resolve::py_path_join(&scratch, "copy");
     let staged = resolve::py_path_join(&scratch, "copy.new");
     let old_image = format!("{target}.old");
@@ -1876,7 +1876,7 @@ pub(super) fn section_audit(
 
     // F4: the second probe of the same binary must not spawn it again
     {
-        let scratch = mkdtemp("ytdlp-memo-");
+        let scratch = mkdtemp("ytsumrizer-memo-");
         let shim = memo_shim(&scratch);
         let mut cache = resolve::VersionCache::default();
         let mtime = resolve::mtime_seconds(&shim);
@@ -2006,7 +2006,7 @@ pub(super) fn got_timeouts(timeouts: &[u64]) -> String {
 }
 
 pub(super) fn section_archive(c: &mut Checker<'_>) {
-    let scratch = mkdtemp("ytdlp-extract-");
+    let scratch = mkdtemp("ytsumrizer-extract-");
     let zip_dir = resolve::py_path_join(&scratch, "z");
     let tar_dir = resolve::py_path_join(&scratch, "t");
     let err_dir = resolve::py_path_join(&scratch, "e");

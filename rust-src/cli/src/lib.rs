@@ -1,4 +1,4 @@
-//! ytdlp cli - native implementation of the ytdlp-cli specification.
+//! ytsumrizer - native implementation of the ytsumrizer specification.
 //!
 //! Ported layer by layer from the pre-rust python line (v1.5.0, since
 //! removed from the tree): every ported function was byte-compared

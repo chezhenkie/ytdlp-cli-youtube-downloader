@@ -1,9 +1,9 @@
-; ytdlp-cli windows installer (Inno Setup 6).
+; ytsumrizer windows installer (Inno Setup 6).
 ;
 ; Built by bundles.yml from the staged bundle tree (the same bytes the
 ; windows zip carries), so the installed product needs nothing else on the
 ; machine: no runtime, no redistributable. Per-user install (no admin
-; prompt): {localappdata}\Programs\ytdlp-cli, the user's PATH gets the
+; prompt): {localappdata}\Programs\ytsumrizer, the user's PATH gets the
 ; directory, and a real uninstaller is registered in Windows Settings.
 ;
 ; ISCC invocation (bundles.yml): ISCC /DAppVer=<version> /DStage=<staged tree> /O<dist>
@@ -23,25 +23,25 @@
   #define AppVer "0.0.0"
 #endif
 #ifndef Stage
-  #define Stage "..\..\dist\ytdlp-cli-v0.0.0"
+  #define Stage "..\..\dist\ytsumrizer-v0.0.0"
 #endif
 
 [Setup]
 AppId={{8E4B0C21-7D3A-4E68-9A5F-2C6D9E1B7F30}
-AppName=ytdlp
+AppName=ytsumrizer
 AppVersion={#AppVer}
-AppVerName=ytdlp {#AppVer}
+AppVerName=ytsumrizer {#AppVer}
 AppPublisher=chezhenkie
-AppPublisherURL=https://github.com/chezhenkie/ytdlp-cli-youtube-downloader
-DefaultDirName={localappdata}\Programs\ytdlp-cli
+AppPublisherURL=https://github.com/chezhenkie/ytsumrizer
+DefaultDirName={localappdata}\Programs\ytsumrizer
 DisableProgramGroupPage=yes
-DefaultGroupName=ytdlp
+DefaultGroupName=ytsumrizer
 PrivilegesRequired=lowest
 MinVersion=10.0
 OutputDir=.
-OutputBaseFilename=ytdlp-cli-v{#AppVer}-windows-setup
+OutputBaseFilename=ytsumrizer-v{#AppVer}-windows-setup
 SetupIconFile=icon.ico
-UninstallDisplayIcon={app}\ytdlp.exe
+UninstallDisplayIcon={app}\ytsumrizer.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -55,11 +55,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\ytdlp"; Filename: "{app}\ytdlp.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\ytdlp"; Filename: "{app}\ytdlp.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\ytsumrizer"; Filename: "{app}\ytsumrizer.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\ytsumrizer"; Filename: "{app}\ytsumrizer.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\ytdlp.exe"; Description: "Start ytdlp now"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\ytsumrizer.exe"; Description: "Start ytsumrizer now"; Flags: nowait postinstall skipifsilent unchecked
 
 [UninstallDelete]
 ; the tree is the app's own data folder too (settings.json, updated yt-dlp);

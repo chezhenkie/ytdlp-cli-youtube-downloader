@@ -355,7 +355,7 @@ pub fn menu_items(s: &Obj, outdir: &str, is_windows: bool) -> Result<Vec<MenuRow
 /// the product version the binary carries (python reads module VERSION;
 /// the port takes it as a parameter so the arm can pin the layout).
 pub fn header_lines(version: &str, use_color: bool) -> Vec<String> {
-    let title = format!("yt-dlp cli  v{version}");
+    let title = format!("ytsumrizer  v{version}");
     let text = format!(" {title} ");
     let pad = WIDTH - text.chars().count() as i64;
     let left = pad / 2;

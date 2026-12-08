@@ -90,7 +90,7 @@ jobs:
       - name: sizes
         shell: pwsh
         run: |
-          Get-Item target/release/ytdlp.exe |
+          Get-Item target/release/ytsumrizer.exe |
             ForEach-Object { "size: $($_.Name) $($_.Length)" }
       - name: PE version resource assertions (FR-16)
         shell: pwsh
@@ -98,28 +98,28 @@ jobs:
           $m = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"')
           if (-not $m.Success) { throw "version not found in Cargo.toml" }
           $ver = $m.Groups[1].Value
-          $v = (Get-Item target/release/ytdlp.exe).VersionInfo
+          $v = (Get-Item target/release/ytsumrizer.exe).VersionInfo
           if ($v.ProductVersion -notlike "$ver*") { throw "ProductVersion: $($v.ProductVersion)" }
           if ($v.FileVersion -notlike "$ver*") { throw "FileVersion: $($v.FileVersion)" }
-          if ($v.ProductName -ne "yt-dlp cli") { throw "ProductName: $($v.ProductName)" }
+          if ($v.ProductName -ne "ytsumrizer") { throw "ProductName: $($v.ProductName)" }
           if ($v.CompanyName -ne "chezhenkie") { throw "CompanyName: $($v.CompanyName)" }
-          if ($v.FileDescription -ne "ytdlp") { throw "FileDescription: $($v.FileDescription)" }
+          if ($v.FileDescription -ne "ytsumrizer") { throw "FileDescription: $($v.FileDescription)" }
           if (-not $v.LegalCopyright) { throw "LegalCopyright empty" }
           $v | Format-List ProductName, ProductVersion, FileVersion, CompanyName, LegalCopyright, FileDescription, Comments
       - name: PE import table must be free of vcruntime/msvcp (green assertion)
-        run: python tools/pe_imports.py target/release/ytdlp.exe --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
+        run: python tools/pe_imports.py target/release/ytsumrizer.exe --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
       - name: deliberately dynamic CRT must show vcruntime (red self-test proves the checker sees it)
         shell: pwsh
         run: |
           $env:RUSTFLAGS = "-C target-feature=-crt-static"
-          cargo build --release -p ytdlp-cli --target-dir target/nocrt
-          $dump = python tools/pe_imports.py target/nocrt/release/ytdlp.exe
+          cargo build --release -p ytsumrizer --target-dir target/nocrt
+          $dump = python tools/pe_imports.py target/nocrt/release/ytsumrizer.exe
           $dump
           if (-not ($dump -match "vcruntime")) { throw "red self-test failed: no vcruntime import in the dynamic-CRT build" }
       - uses: actions/upload-artifact@v4
         with:
-          name: ytdlp-windows-x86_64-msvc
-          path: rust-src/target/release/ytdlp.exe
+          name: ytsumrizer-windows-x86_64-msvc
+          path: rust-src/target/release/ytsumrizer.exe
           if-no-files-found: error
 
   linux-build:
@@ -140,20 +140,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
       - name: release build, gnu
-        run: cargo build --release -p ytdlp-cli
+        run: cargo build --release -p ytsumrizer
       - name: release build, musl
-        run: cargo build --release -p ytdlp-cli --target x86_64-unknown-linux-musl
+        run: cargo build --release -p ytsumrizer --target x86_64-unknown-linux-musl
       - name: sizes and formats
         run: |
-          ls -l target/release/ytdlp target/x86_64-unknown-linux-musl/release/ytdlp
-          file target/release/ytdlp target/x86_64-unknown-linux-musl/release/ytdlp
+          ls -l target/release/ytsumrizer target/x86_64-unknown-linux-musl/release/ytsumrizer
+          file target/release/ytsumrizer target/x86_64-unknown-linux-musl/release/ytsumrizer
       - uses: actions/upload-artifact@v4
         with:
-          name: ytdlp-linux-x86_64-gnu
-          path: rust-src/target/release/ytdlp
+          name: ytsumrizer-linux-x86_64-gnu
+          path: rust-src/target/release/ytsumrizer
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: ytdlp-linux-x86_64-musl
-          path: rust-src/target/x86_64-unknown-linux-musl/release/ytdlp
+          name: ytsumrizer-linux-x86_64-musl
+          path: rust-src/target/x86_64-unknown-linux-musl/release/ytsumrizer
           if-no-files-found: error

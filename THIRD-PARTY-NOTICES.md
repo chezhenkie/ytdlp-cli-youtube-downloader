@@ -7,11 +7,11 @@ license.
 
 Which of the four are inside a given artifact: the windows zip, the windows
 setup.exe, the windows arm64 zip, the linux glibc tars and the macOS pkg carry
-yt-dlp, ffmpeg and srtstripper; the linux-musl bundles carry ytdlp-cli and the
+yt-dlp, ffmpeg and srtstripper; the linux-musl bundles carry ytsumrizer and the
 musl build of srtstripper only - there yt-dlp and ffmpeg come from the system
 package manager (on Alpine, apk add yt-dlp pulls ffmpeg with it).
 
-1. ytdlp-cli - the menu and the defaults
+1. ytsumrizer - the menu and the defaults
    MIT License. See LICENSE in this bundle.
 
 2. yt-dlp - performs every download
@@ -56,13 +56,13 @@ package manager (on Alpine, apk add yt-dlp pulls ffmpeg with it).
 
    ffmpeg is free software. You may use, study, modify and redistribute it under
    the terms of the GNU General Public License, exactly as its authors intend.
-   Nothing in this bundle, and nothing in ytdlp-cli's own license or
+   Nothing in this bundle, and nothing in ytsumrizer's own license or
    documentation, adds to, limits or restricts the rights the GPL grants you
    for ffmpeg.
 
 4. srtstripper - writes the timecode-stripped copy next to a downloaded
    subtitle (menu item 8)
-   MIT License, same author as ytdlp-cli (chezhenkie).
+   MIT License, same author as ytsumrizer (chezhenkie).
    https://github.com/chezhenkie/srt-subtitle-stripper
    Released as v1.6.4; the pinned builds shipped in bin/:
    - Windows (x64): srtstripper-windows-x86_64.exe,

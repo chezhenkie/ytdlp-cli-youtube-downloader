@@ -22,11 +22,10 @@ use crate::tty::{self, Out, ReadOutcome, Reader, SharedSink};
 /// carries the newest tag and a sha256 digest per asset, so the version
 /// and the digest that binds the bytes cannot come from two requests
 /// that disagree.
-pub const RELEASES_API: &str =
-    "https://api.github.com/repos/chezhenkie/ytdlp-cli-youtube-downloader/releases/latest";
+pub const RELEASES_API: &str = "https://api.github.com/repos/chezhenkie/ytsumrizer/releases/latest";
 /// The human-readable release page, the line the notice prints: the
 /// `https://` prefix is left out so the line stays inside the console.
-pub const RELEASES_PAGE: &str = "github.com/chezhenkie/ytdlp-cli-youtube-downloader/releases";
+pub const RELEASES_PAGE: &str = "github.com/chezhenkie/ytsumrizer/releases";
 
 /// An input that ended the updater the way python's `read_esc` raises:
 /// EOF or Ctrl+C inside an updater prompt. The menu maps it to the same
@@ -118,7 +117,7 @@ pub struct Release {
 /// bare cli image, so the updater lifts the one member out of the bundle
 /// instead. macOS has no self-update: the mac line ships a pkg.
 pub fn release_asset(platform: &str, arch: &str, version: &str, musl: bool) -> Option<String> {
-    let top = format!("ytdlp-cli-v{version}");
+    let top = format!("ytsumrizer-v{version}");
     match (platform, arch) {
         ("windows", "x86_64") => Some(format!("{top}-windows.zip")),
         ("windows", "aarch64") => Some(format!("{top}-windows-arm64.zip")),
@@ -134,9 +133,9 @@ pub fn release_asset(platform: &str, arch: &str, version: &str, musl: bool) -> O
 /// last path component the extractor matches.
 fn bundle_image(asset: &str) -> Option<(&'static str, &'static str)> {
     if asset.ends_with(".zip") {
-        Some(("zip", "ytdlp.exe"))
+        Some(("zip", "ytsumrizer.exe"))
     } else if asset.ends_with(".tar.gz") {
-        Some(("tar.gz", "ytdlp"))
+        Some(("tar.gz", "ytsumrizer"))
     } else {
         None
     }
@@ -381,7 +380,7 @@ fn fetch_and_install(ctx: &mut UpdateCtx, release: &Release, staged: &str) -> (b
         Some(p) if !p.as_os_str().is_empty() => p.to_string_lossy().into_owned(),
         _ => ".".to_string(),
     };
-    let stage = match pyfs::mkdtemp(".ytdlp-upd-", &parent) {
+    let stage = match pyfs::mkdtemp(".ytsumrizer-upd-", &parent) {
         Ok(stage) => stage,
         Err(e) => {
             return (
@@ -442,7 +441,7 @@ pub fn update_yt_dlp(s: &Obj, ctx: &mut UpdateCtx) -> bool {
         }
         Err(shape) => {
             tty::write_stderr(&format!(
-                "ytdlp: settings value refused with python shape {}\n",
+                "ytsumrizer: settings value refused with python shape {}\n",
                 shape.token()
             ));
             return false;
@@ -830,7 +829,7 @@ mod tests {
             None => "\"digest\": null".to_string(),
         };
         format!(
-            "{{\"tag_name\": \"{tag}\", \"assets\": [{{\"name\": \"ytdlp-native-linux-x86_64\", \
+            "{{\"tag_name\": \"{tag}\", \"assets\": [{{\"name\": \"ytsumrizer-native-linux-x86_64\", \
              \"browser_download_url\": \"https://example.invalid/linux\", \
              \"digest\": \"sha256:{BTBN}\"}}, \
              {{\"name\": \"{asset}\", \
@@ -861,7 +860,7 @@ mod tests {
     impl Harness {
         fn new(tag: &str) -> Self {
             let dir = scratch(tag);
-            let self_path = format!("{dir}/ytdlp.exe");
+            let self_path = format!("{dir}/ytsumrizer.exe");
             std::fs::write(&self_path, b"the running image").unwrap();
             let lines = Arc::new(Mutex::new(Vec::new()));
             Self {
@@ -1010,11 +1009,11 @@ mod tests {
     }
 
     /// A release that publishes a newer version for this platform: the
-    /// bundle carries the new image as `<top>/ytdlp.exe`.
+    /// bundle carries the new image as `<top>/ytsumrizer.exe`.
     fn newer_release(image: &[u8]) -> (String, Vec<u8>) {
-        let zip = crate::archive::zip_with(&[("ytdlp-cli-v9.9.9/ytdlp.exe", image)]);
+        let zip = crate::archive::zip_with(&[("ytsumrizer-v9.9.9/ytsumrizer.exe", image)]);
         let digest = crate::sha256::sha256_hex(&zip);
-        let body = release_json("v9.9.9", "ytdlp-cli-v9.9.9-windows.zip", Some(&digest));
+        let body = release_json("v9.9.9", "ytsumrizer-v9.9.9-windows.zip", Some(&digest));
         (body, zip)
     }
 
@@ -1022,7 +1021,7 @@ mod tests {
     fn current_release() -> String {
         release_json(
             &format!("v{}", crate::VERSION),
-            &format!("ytdlp-cli-v{}-windows.zip", crate::VERSION),
+            &format!("ytsumrizer-v{}-windows.zip", crate::VERSION),
             Some(GYAN),
         )
     }
@@ -1189,27 +1188,27 @@ mod tests {
     fn release_asset_names_the_platform_bundle() {
         assert_eq!(
             release_asset("windows", "x86_64", "2.6.1", false),
-            Some("ytdlp-cli-v2.6.1-windows.zip".to_string())
+            Some("ytsumrizer-v2.6.1-windows.zip".to_string())
         );
         assert_eq!(
             release_asset("linux", "x86_64", "2.6.1", false),
-            Some("ytdlp-cli-v2.6.1-linux.tar.gz".to_string())
+            Some("ytsumrizer-v2.6.1-linux.tar.gz".to_string())
         );
         assert_eq!(
             release_asset("linux", "x86_64", "2.6.1", true),
-            Some("ytdlp-cli-v2.6.1-linux-musl.tar.gz".to_string())
+            Some("ytsumrizer-v2.6.1-linux-musl.tar.gz".to_string())
         );
         assert_eq!(
             release_asset("windows", "aarch64", "2.6.1", false),
-            Some("ytdlp-cli-v2.6.1-windows-arm64.zip".to_string())
+            Some("ytsumrizer-v2.6.1-windows-arm64.zip".to_string())
         );
         assert_eq!(
             release_asset("linux", "aarch64", "2.6.1", false),
-            Some("ytdlp-cli-v2.6.1-linux-arm64.tar.gz".to_string())
+            Some("ytsumrizer-v2.6.1-linux-arm64.tar.gz".to_string())
         );
         assert_eq!(
             release_asset("linux", "aarch64", "2.6.1", true),
-            Some("ytdlp-cli-v2.6.1-linux-arm64-musl.tar.gz".to_string())
+            Some("ytsumrizer-v2.6.1-linux-arm64-musl.tar.gz".to_string())
         );
         // macOS has no self-update: the mac line ships a pkg
         assert_eq!(release_asset("macos", "aarch64", "2.6.1", false), None);
@@ -1217,20 +1216,20 @@ mod tests {
         assert_eq!(release_asset("linux", "riscv64", "2.6.1", false), None);
         assert_eq!(release_asset("freebsd", "x86_64", "2.6.1", false), None);
         assert_eq!(
-            bundle_image("ytdlp-cli-v2.6.1-windows.zip"),
-            Some(("zip", "ytdlp.exe"))
+            bundle_image("ytsumrizer-v2.6.1-windows.zip"),
+            Some(("zip", "ytsumrizer.exe"))
         );
         assert_eq!(
-            bundle_image("ytdlp-cli-v2.6.1-linux.tar.gz"),
-            Some(("tar.gz", "ytdlp"))
+            bundle_image("ytsumrizer-v2.6.1-linux.tar.gz"),
+            Some(("tar.gz", "ytsumrizer"))
         );
-        assert_eq!(bundle_image("ytdlp-native-linux-x86_64"), None);
+        assert_eq!(bundle_image("ytsumrizer-native-linux-x86_64"), None);
     }
 
     #[test]
     fn fetch_cli_reads_the_tag_and_the_binding_digest() {
         let sink = tty::SharedOut::new(RecordingOut::default()).sink();
-        let body = release_json("v9.9.9", "ytdlp-cli-v9.9.9-windows.zip", Some(GYAN));
+        let body = release_json("v9.9.9", "ytsumrizer-v9.9.9-windows.zip", Some(GYAN));
         let mut http = FakeHttp::new().with_text(RELEASES_API, &body);
         let mut reader = ScriptedReader::new(vec![]);
         let mut rec = RecordingOut::default();
@@ -1264,7 +1263,7 @@ mod tests {
         assert_eq!(release.version.as_deref(), Some("9.9.9"));
         assert_eq!(
             release.asset.as_deref(),
-            Some("ytdlp-cli-v9.9.9-windows.zip")
+            Some("ytsumrizer-v9.9.9-windows.zip")
         );
         assert_eq!(
             release.asset_url.as_deref(),
@@ -1282,7 +1281,7 @@ mod tests {
     #[test]
     fn a_release_without_the_platform_asset_is_a_refusal() {
         let mut h = Harness::new("no-asset");
-        let body = release_json("v9.9.9", "ytdlp-cli-v9.9.9-linux.tar.gz", Some(GYAN));
+        let body = release_json("v9.9.9", "ytsumrizer-v9.9.9-linux.tar.gz", Some(GYAN));
         h.http = FakeHttp::new().with_text(RELEASES_API, &body);
         h.reader = ScriptedReader::new(vec![ScriptItem::Line("y".to_string())]);
         let mut s = settings();
@@ -1304,7 +1303,7 @@ mod tests {
     #[test]
     fn a_release_without_a_digest_is_a_refusal() {
         let mut h = Harness::new("no-digest");
-        let body = release_json("v9.9.9", "ytdlp-cli-v9.9.9-windows.zip", None);
+        let body = release_json("v9.9.9", "ytsumrizer-v9.9.9-windows.zip", None);
         h.http = FakeHttp::new().with_text(RELEASES_API, &body);
         h.reader = ScriptedReader::new(vec![ScriptItem::Line("y".to_string())]);
         let mut s = settings();
@@ -1314,7 +1313,7 @@ mod tests {
             printed
                 .iter()
                 .any(|l| l
-                    == "  the published release has no digest for ytdlp-cli-v9.9.9-windows.zip"),
+                    == "  the published release has no digest for ytsumrizer-v9.9.9-windows.zip"),
             "{printed:?}"
         );
         assert_eq!(h.selftested, Vec::<String>::new());
@@ -1436,7 +1435,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".ytdlp-upd-")),
+                .starts_with(".ytsumrizer-upd-")),
             "the update stage is gone"
         );
         let printed = h.printed();
@@ -1449,16 +1448,16 @@ mod tests {
     }
 
     /// The linux bundle is a gzipped tar: the same install dance must lift
-    /// `ytdlp` out of it and place the running image's replacement.
+    /// `ytsumrizer` out of it and place the running image's replacement.
     #[test]
     fn a_linux_bundle_lands_the_tar_member() {
         let dir = scratch("linux-bundle");
-        let self_path = format!("{dir}/ytdlp");
+        let self_path = format!("{dir}/ytsumrizer");
         std::fs::write(&self_path, b"the running image").unwrap();
         let image = b"the new image";
-        let tar = crate::archive::tar_gz_with(&[("ytdlp-cli-v9.9.9/ytdlp", image)]);
+        let tar = crate::archive::tar_gz_with(&[("ytsumrizer-v9.9.9/ytsumrizer", image)]);
         let digest = crate::sha256::sha256_hex(&tar);
-        let body = release_json("v9.9.9", "ytdlp-cli-v9.9.9-linux.tar.gz", Some(&digest));
+        let body = release_json("v9.9.9", "ytsumrizer-v9.9.9-linux.tar.gz", Some(&digest));
         let mut http = FakeHttp::new()
             .with_text(RELEASES_API, &body)
             .with_file("https://example.invalid/asset", &tar);
@@ -1491,7 +1490,7 @@ mod tests {
         let release = fetch_cli(&mut ctx, CHECK_TIMEOUT_FOR_TEST).unwrap();
         assert_eq!(
             release.asset.as_deref(),
-            Some("ytdlp-cli-v9.9.9-linux.tar.gz")
+            Some("ytsumrizer-v9.9.9-linux.tar.gz")
         );
         let staged = format!("{self_path}.new");
         let (ok, msg) = fetch_and_install(&mut ctx, &release, &staged);
@@ -1506,7 +1505,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".ytdlp-upd-")),
+                .starts_with(".ytsumrizer-upd-")),
             "the update stage is gone"
         );
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1568,7 +1567,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".ytdlp-upd-")),
+                .starts_with(".ytsumrizer-upd-")),
             "the update stage is gone"
         );
         assert_eq!(h.selftested, Vec::<String>::new());
@@ -1586,19 +1585,19 @@ mod tests {
     /// `<new> --selftest` gate; this one runs it for real against a
     /// published release image. Ignored by default because it needs that
     /// artifact: run with
-    /// `YTDLP_LIVE_IMAGE=<published bare image> cargo test --lib live_two_image_dance -- --ignored`
+    /// `YTSUMRIZER_LIVE_IMAGE=<published bare image> cargo test --lib live_two_image_dance -- --ignored`
     #[test]
-    #[ignore = "needs a published image; set YTDLP_LIVE_IMAGE and run with --ignored"]
+    #[ignore = "needs a published image; set YTSUMRIZER_LIVE_IMAGE and run with --ignored"]
     fn live_two_image_dance_against_a_published_image() {
-        let image = match std::env::var("YTDLP_LIVE_IMAGE") {
+        let image = match std::env::var("YTSUMRIZER_LIVE_IMAGE") {
             Ok(p) => p,
             Err(_) => {
-                eprintln!("SKIP: YTDLP_LIVE_IMAGE is not set");
+                eprintln!("SKIP: YTSUMRIZER_LIVE_IMAGE is not set");
                 return;
             }
         };
         let dir = scratch("live-dance");
-        let self_path = format!("{dir}/ytdlp");
+        let self_path = format!("{dir}/ytsumrizer");
         std::fs::write(&self_path, b"the previous running image").unwrap();
         let staged = format!("{self_path}.new");
         std::fs::copy(&image, &staged).unwrap();

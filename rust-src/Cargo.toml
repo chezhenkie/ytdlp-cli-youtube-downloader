@@ -10,7 +10,7 @@ members = ["cli", "fake-ytdlp"]
 version = "2.14.1"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/chezhenkie/ytdlp-cli-youtube-downloader"
+repository = "https://github.com/chezhenkie/ytsumrizer"
 
 # Python ints are arbitrary precision, Rust ints are not; a ported line
 # that relied on that silently wraps in release builds unless overflow

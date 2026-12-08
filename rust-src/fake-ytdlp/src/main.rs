@@ -26,7 +26,7 @@
 //!
 //! It answers `--version`/`-version` like yt-dlp (rc 0, the pinned
 //! string), reads `-P home:` out of its own argv exactly like the real
-//! yt-dlp would, keeps intermediates in `<outdir>/.ytdlp-tmp`, and its
+//! yt-dlp would, keeps intermediates in `<outdir>/.ytsumrizer-tmp`, and its
 //! stdout shapes are the ones the wrapper scrapes ([download] lines,
 //! `Writing video subtitles to:`). `-U` is the self-update the updaters
 //! run: it prints yt-dlp's own wording, answers rc 0, and from then on
@@ -112,7 +112,7 @@ fn main() -> ExitCode {
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(DEFAULT_SIZE);
-    let tmp = outdir.join(".ytdlp-tmp");
+    let tmp = outdir.join(".ytsumrizer-tmp");
     let base = Path::new(&name)
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())

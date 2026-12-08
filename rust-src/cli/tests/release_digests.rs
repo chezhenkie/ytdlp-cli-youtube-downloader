@@ -8,7 +8,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use ytdlp_cli::sha256::Sha256;
+use ytsumrizer::sha256::Sha256;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
@@ -49,7 +49,9 @@ fn digest_rows(text: &str) -> Vec<(String, String)> {
             continue;
         };
         let is_digest = digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit());
-        if is_digest && name.starts_with("ytdlp-cli-v") {
+        // the published v2.14.1 notes still carry the earlier names
+        let ours = name.starts_with("ytsumrizer-v") || name.starts_with("ytdlp-cli-v");
+        if is_digest && ours {
             rows.push((digest.to_string(), name.to_string()));
         }
     }
@@ -65,11 +67,13 @@ fn release_pin(text: &str) -> Option<String> {
             !(c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' || c == '<' || c == '>')
         }) {
             let lower = token.to_ascii_lowercase();
-            let versioned = lower.starts_with("ytdlp-cli-v")
-                && lower
-                    .as_bytes()
-                    .get("ytdlp-cli-v".len())
-                    .is_some_and(|b| b.is_ascii_digit());
+            let versioned = ["ytsumrizer-v", "ytdlp-cli-v"].iter().any(|prefix| {
+                lower.starts_with(prefix)
+                    && lower
+                        .as_bytes()
+                        .get(prefix.len())
+                        .is_some_and(|b| b.is_ascii_digit())
+            });
             let digest = token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit());
             if versioned || digest {
                 return Some(line.to_string());

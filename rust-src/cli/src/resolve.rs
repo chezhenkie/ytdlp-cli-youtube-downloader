@@ -302,13 +302,13 @@ pub fn py_path_join(a: &str, b: &str) -> String {
 /// The yt-dlp download work folder inside the output folder (python
 /// `TEMP_DIR_NAME`, resolution layer): `-P temp:` keeps every per-chunk
 /// fragment file, `.part` file, resume marker and pre-merge file there.
-pub const TEMP_DIR_NAME: &str = ".ytdlp-tmp";
+pub const TEMP_DIR_NAME: &str = ".ytsumrizer-tmp";
 
 /// The named folder default and fallback downloads land in (FR-6): the
 /// resolved base (Desktop, Downloads, the project root) stays clean, and
 /// a saved output_dir is still used verbatim. The leaf is created by the
 /// first download, not by the lookup.
-pub const DOWNLOADS_DIR_NAME: &str = "ytdlp-cli-downloads";
+pub const DOWNLOADS_DIR_NAME: &str = "ytsumrizer-downloads";
 
 /// `Path(path).parent` rendered.
 pub fn py_path_parent(path: &str) -> String {
@@ -796,7 +796,7 @@ pub fn xdg_dir(key: &str, text: &str, home: &str, env: &EnvMap) -> Option<String
 /// `_auto_outdir_lookup`: registry candidates on windows (expandvars'd
 /// like `_win_shell_folder`), the XDG file on posix, then `~/Desktop`
 /// and `~/Downloads`, each gated on `os.path.isdir`. The answer is the
-/// `ytdlp-cli-downloads` folder inside the first existing base (FR-6).
+/// `ytsumrizer-downloads` folder inside the first existing base (FR-6).
 pub fn auto_outdir_lookup(
     is_windows: bool,
     win_desktop: Option<&str>,
@@ -1021,7 +1021,7 @@ pub fn probe_version(
 // ----------------------------------------------------- resolve_outdir
 
 /// `resolve_outdir`: the saved folder when set, else the OS default,
-/// else `ytdlp-cli-downloads/` under the root; a truthy non-string saved
+/// else `ytsumrizer-downloads/` under the root; a truthy non-string saved
 /// value is python's `.strip()` AttributeError carried as a shape.
 pub fn resolve_outdir(saved: &Obj, auto: Option<&str>, root: &str) -> Result<String, ShapeKind> {
     let out: String = match config::get(saved, "output_dir") {
@@ -1430,8 +1430,10 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static N: AtomicUsize = AtomicUsize::new(0);
         let n = N.fetch_add(1, Ordering::SeqCst);
-        let dir =
-            std::env::temp_dir().join(format!("ytdlp-resolve-{tag}-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "ytsumrizer-resolve-{tag}-{}-{n}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch dir");
         dir
@@ -1878,12 +1880,12 @@ mod tests {
     fn resolve_outdir_shapes_and_fallbacks() {
         #[cfg(not(windows))]
         let (root, auto, fallback, rel) =
-            ("/root", "/auto", "/root/ytdlp-cli-downloads", "/root/rel");
+            ("/root", "/auto", "/root/ytsumrizer-downloads", "/root/rel");
         #[cfg(windows)]
         let (root, auto, fallback, rel) = (
             "C:\\root",
             "C:\\auto",
-            "C:\\root\\ytdlp-cli-downloads",
+            "C:\\root\\ytsumrizer-downloads",
             "C:\\root\\rel",
         );
         let mut none = Vec::new();

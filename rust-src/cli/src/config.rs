@@ -729,8 +729,11 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static N: AtomicUsize = AtomicUsize::new(0);
         let n = N.fetch_add(1, Ordering::SeqCst);
-        let dir =
-            std::env::temp_dir().join(format!("ytdlp-cfg-test-{}-{}-{n}", tag, std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "ytsumrizer-cfg-test-{}-{}-{n}",
+            tag,
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         dir

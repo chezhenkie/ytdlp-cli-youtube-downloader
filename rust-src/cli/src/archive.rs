@@ -265,7 +265,7 @@ pub(crate) fn tar_xz_with(names: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 /// Same nesting gzipped: the shape the cli's own linux lean tar carries
-/// (`ytdlp-cli-v<ver>/ytdlp`). Test-only: the packaged selftest keeps
+/// (`ytsumrizer-v<ver>/ytsumrizer`). Test-only: the packaged selftest keeps
 /// its providers' zip and tar.xz fixtures, the gz path is pinned by the
 /// crate test below.
 #[cfg(test)]
@@ -331,7 +331,10 @@ mod tests {
 
     fn scratch(name: &str) -> String {
         let dir = std::env::temp_dir()
-            .join(format!("ytdlp-arch-test-{}-{name}", std::process::id()))
+            .join(format!(
+                "ytsumrizer-arch-test-{}-{name}",
+                std::process::id()
+            ))
             .to_string_lossy()
             .into_owned();
         let _ = std::fs::remove_dir_all(&dir);
@@ -391,15 +394,15 @@ mod tests {
         let dir = scratch("targz-ok");
         let blob = format!("{dir}/archive.tar.gz");
         let bytes = tar_gz_with(&[
-            ("ytdlp-cli-v2.6.1/README.md", b"doc"),
-            ("ytdlp-cli-v2.6.1/ytdlp", b"the cli image"),
+            ("ytsumrizer-v2.6.1/README.md", b"doc"),
+            ("ytsumrizer-v2.6.1/ytsumrizer", b"the cli image"),
         ]);
         std::fs::write(&blob, &bytes).unwrap();
         let out_dir = format!("{dir}/out");
         std::fs::create_dir_all(&out_dir).unwrap();
         let (sink, lines) = recording();
-        let out = extract_member(&blob, "tar.gz", "ytdlp", &out_dir, &sink);
-        assert_eq!(out, Some(resolve::py_path_join(&out_dir, "ytdlp")));
+        let out = extract_member(&blob, "tar.gz", "ytsumrizer", &out_dir, &sink);
+        assert_eq!(out, Some(resolve::py_path_join(&out_dir, "ytsumrizer")));
         assert_eq!(std::fs::read(out.unwrap()).unwrap(), b"the cli image");
         assert!(lines.lock().unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();

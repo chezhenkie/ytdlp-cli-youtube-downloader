@@ -6,7 +6,7 @@
 //! process must not accumulate file descriptors.
 //!
 //! The stand-in is found next to the test binary; when the workspace has
-//! not been built (`cargo test -p ytdlp-cli` alone) the test prints SKIP
+//! not been built (`cargo test -p ytsumrizer` alone) the test prints SKIP
 //! loudly instead of claiming a pass.
 
 use std::fs;
@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
-use ytdlp_cli::exec;
+use ytsumrizer::exec;
 
 fn target_dir() -> PathBuf {
     let exe = std::env::current_exe().expect("current_exe");
@@ -85,7 +85,7 @@ fn hundred_runs_leave_no_processes_or_temp_files() {
         );
         return;
     }
-    let work = std::env::temp_dir().join(format!("ytdlp-100runs-{}", std::process::id()));
+    let work = std::env::temp_dir().join(format!("ytsumrizer-100runs-{}", std::process::id()));
     let _ = fs::remove_dir_all(&work);
     let outdir = work.join("out");
     fs::create_dir_all(&outdir).expect("outdir");
@@ -109,7 +109,7 @@ fn hundred_runs_leave_no_processes_or_temp_files() {
         "-P",
         &format!("home:{}", outdir.display()),
         "-P",
-        "temp:.ytdlp-tmp",
+        "temp:.ytsumrizer-tmp",
         "--no-playlist",
         "https://example.invalid/v",
     ]
@@ -150,7 +150,7 @@ fn hundred_runs_leave_no_processes_or_temp_files() {
 
     // no work folder survives, the finished file is there
     assert!(
-        !outdir.join(".ytdlp-tmp").exists(),
+        !outdir.join(".ytsumrizer-tmp").exists(),
         "work folder left behind"
     );
     assert_eq!(

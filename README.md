@@ -1,12 +1,14 @@
-# yt-dlp cli
+# ytsumrizer
 
-A menu-driven wrapper around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Copy a YouTube link, start `ytdlp`, press `0`, and the download runs with the saved defaults. The menu holds the container, resolution, audio format, output folder, filename template, subtitle, playlist and update settings; every change is written to `config/settings.json` as it is made.
+ytsumrizer - youtube summarizer downloader and agent-skill - user friendly with nice cli
+
+A menu-driven wrapper around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Copy a YouTube link, start `ytsumrizer`, press `0`, and the download runs with the saved defaults. The menu holds the container, resolution, audio format, output folder, filename template, subtitle, playlist and update settings; every change is written to `config/settings.json` as it is made.
 
 yt-dlp performs the download. This project adds the menu, the defaults, the progress display, the subtitle pass, the srt stripper and the updater. It runs the official yt-dlp build unmodified and is not affiliated with or endorsed by the yt-dlp project.
 
 The cli is a native Rust binary for Windows x64 and arm64, Linux x64 and arm64 on glibc or musl, and macOS arm64. The Windows, glibc and macOS bundles carry everything: the cli, yt-dlp with its Python runtime, ffmpeg and the srt stripper.
 
-![yt-dlp cli menu](resources/screenshot%20ytdlp-cli.png)
+![ytsumrizer menu](resources/screenshot%20ytsumrizer.png)
 
 The four key rows sit above the numbered menu under the light blue clipboard line. `s` takes a stripped summary, `a` audio only, `v` video only, `0` video with sound and subtitles; each one works on the links on the clipboard.
 
@@ -21,12 +23,12 @@ Menu row 1 asks for the same four modes first and then takes one link per line, 
 For a single run without the menu:
 
 ```
-ytdlp https://youtu.be/xxxx
+ytsumrizer https://youtu.be/xxxx
 ```
 
-One-shot overrides: `-f` container, `-r` height, `-a` audio only, `--af` audio format, `-o` output folder, `--template` filename template, `--subs` and `--playlist`. They apply to that run and are never saved. `ytdlp --check` prints the paths and versions the run would use.
+One-shot overrides: `-f` container, `-r` height, `-a` audio only, `--af` audio format, `-o` output folder, `--template` filename template, `--subs` and `--playlist`. They apply to that run and are never saved. `ytsumrizer --check` prints the paths and versions the run would use.
 
-Output goes to `ytdlp-cli-downloads` on the desktop when a desktop folder is known, otherwise in Downloads, otherwise beside the program. Row 5 changes the folder, and a saved folder is used as given. Escape during a download removes the partial files.
+Output goes to `ytsumrizer-downloads` on the desktop when a desktop folder is known, otherwise in Downloads, otherwise beside the program. Row 5 changes the folder, and a saved folder is used as given. Escape during a download removes the partial files.
 
 ### The menu
 
@@ -51,43 +53,43 @@ Output goes to `ytdlp-cli-downloads` on the desktop when a desktop folder is kno
 
 ### Windows
 
-Download the setup and run it. It installs for the current user without an administrator prompt, puts the program in `%LOCALAPPDATA%\Programs\ytdlp-cli`, adds that folder to PATH and creates a Start Menu entry. The file is unsigned, so SmartScreen may warn: More info, then Run anyway. Remove it from Windows Settings > Apps, or with the Start Menu uninstaller. The zip needs no install: unpack it and run `ytdlp.exe` from any folder.
+Download the setup and run it. It installs for the current user without an administrator prompt, puts the program in `%LOCALAPPDATA%\Programs\ytsumrizer`, adds that folder to PATH and creates a Start Menu entry. The file is unsigned, so SmartScreen may warn: More info, then Run anyway. Remove it from Windows Settings > Apps, or with the Start Menu uninstaller. The zip needs no install: unpack it and run `ytsumrizer.exe` from any folder.
 
-On arm64, unpack the arm64 zip and run `ytdlp.exe`; there is no arm64 installer.
+On arm64, unpack the arm64 zip and run `ytsumrizer.exe`; there is no arm64 installer.
 
 ### macOS
 
-Download the pkg and open it. It installs to `/usr/local/ytdlp-cli`, links `/usr/local/bin/ytdlp` and needs macOS 15 or newer on Apple silicon. The package is unsigned, so macOS blocks the first open: System Settings > Privacy & Security, Open Anyway, then confirm. Remove it with `sudo /usr/local/ytdlp-cli/uninstall-macos.sh`.
+Download the pkg and open it. It installs to `/usr/local/ytsumrizer`, links `/usr/local/bin/ytsumrizer` and needs macOS 15 or newer on Apple silicon. The package is unsigned, so macOS blocks the first open: System Settings > Privacy & Security, Open Anyway, then confirm. Remove it with `sudo /usr/local/ytsumrizer/uninstall-macos.sh`.
 
 ### Linux
 
-Unpack a tar.gz and run `./ytdlp`, or use the installer:
+Unpack a tar.gz and run `./ytsumrizer`, or use the installer:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/chezhenkie/ytdlp-cli-youtube-downloader/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/chezhenkie/ytsumrizer/main/install.sh | sh
 ```
 
-It fetches the newest release, checks the digest, unpacks to `~/.local/share/ytdlp-cli` and links `~/.local/bin/ytdlp`. Nothing runs as root. `sh -s -- --version <tag>` pins a release and `sh -s -- --uninstall` removes the tree and the link. On musl systems the script takes the musl bundle; `apk add yt-dlp` provides yt-dlp, ffmpeg and the JS runtime.
+It fetches the newest release, checks the digest, unpacks to `~/.local/share/ytsumrizer` and links `~/.local/bin/ytsumrizer`. Nothing runs as root. `sh -s -- --version <tag>` pins a release and `sh -s -- --uninstall` removes the tree and the link. On musl systems the script takes the musl bundle; `apk add yt-dlp` provides yt-dlp, ffmpeg and the JS runtime.
 
 ## Bundles
 
 | Platform | File | Contents |
 |---|---|---|
-| Windows x64 | `ytdlp-cli-<ver>-windows.zip` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
-| Windows x64 installer | `ytdlp-cli-<ver>-windows-setup.exe` | the same payload, per-user install and PATH entry |
-| Windows arm64 | `ytdlp-cli-<ver>-windows-arm64.zip` | arm64 cli, yt-dlp and srt stripper, x64 ffmpeg |
-| Linux x64 | `ytdlp-cli-<ver>-linux.tar.gz` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
-| Linux arm64 | `ytdlp-cli-<ver>-linux-arm64.tar.gz` | the same payload, arm64 builds |
-| Linux x64, musl | `ytdlp-cli-<ver>-linux-musl.tar.gz` | cli and srt stripper; yt-dlp and ffmpeg from apk |
-| Linux arm64, musl | `ytdlp-cli-<ver>-linux-arm64-musl.tar.gz` | the same, arm64 builds |
-| macOS arm64 | `ytdlp-cli-<ver>-macos-arm64.pkg` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
+| Windows x64 | `ytsumrizer-<ver>-windows.zip` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
+| Windows x64 installer | `ytsumrizer-<ver>-windows-setup.exe` | the same payload, per-user install and PATH entry |
+| Windows arm64 | `ytsumrizer-<ver>-windows-arm64.zip` | arm64 cli, yt-dlp and srt stripper, x64 ffmpeg |
+| Linux x64 | `ytsumrizer-<ver>-linux.tar.gz` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
+| Linux arm64 | `ytsumrizer-<ver>-linux-arm64.tar.gz` | the same payload, arm64 builds |
+| Linux x64, musl | `ytsumrizer-<ver>-linux-musl.tar.gz` | cli and srt stripper; yt-dlp and ffmpeg from apk |
+| Linux arm64, musl | `ytsumrizer-<ver>-linux-arm64-musl.tar.gz` | the same, arm64 builds |
+| macOS arm64 | `ytsumrizer-<ver>-macos-arm64.pkg` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
 
 `<ver>` is the release tag. The release notes for each tag carry the sizes and sha256 digests, and `install.sh` checks the digest before it unpacks.
 
 ## The folder after install
 
 ```
-ytdlp.exe
+ytsumrizer.exe
 config/settings.json
 bin/yt-dlp.exe
 bin/_internal/
@@ -96,15 +98,15 @@ bin/srtstripper.exe
 resources/
 ```
 
-`ytdlp.exe` is the program, and `config/settings.json` holds the menu defaults. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
+`ytsumrizer.exe` is the program, and `config/settings.json` holds the menu defaults. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
 
 `bin/_internal` is the Python runtime yt-dlp runs on: the interpreter, its standard library, certificates and the modules it imports. yt-dlp is a Python program, so its official build ships that runtime beside the launcher; the installer or archive installs it once, and yt-dlp starts from it directly. It is private to this folder and must stay beside the launcher: nothing is installed system-wide, no background process runs, and removing the folder removes all of it.
 
 ## Flow
 
-[![The download and subtitle path in the process flow](resources/archify%20flow%20ytdlp-cli.png)](https://chezhenkie.github.io/ytdlp-cli-youtube-downloader/)
+[![The download and subtitle path in the process flow](resources/archify%20flow%20ytsumrizer.png)](https://chezhenkie.github.io/ytsumrizer/)
 
-The interactive process flow is published at [chezhenkie.github.io/ytdlp-cli-youtube-downloader](https://chezhenkie.github.io/ytdlp-cli-youtube-downloader/). Its source is `docs/flow.workflow.json`, next to the published render.
+The interactive process flow is published at [chezhenkie.github.io/ytsumrizer](https://chezhenkie.github.io/ytsumrizer/). Its source is `docs/flow.workflow.json`, next to the published render.
 
 ## Limits
 
@@ -114,7 +116,7 @@ The interactive process flow is published at [chezhenkie.github.io/ytdlp-cli-you
 - yt-dlp changes as YouTube changes. A format that yt-dlp cannot extract is outside this wrapper; row 12 updates the bundled yt-dlp.
 - Subtitles are requested in the configured language. When YouTube serves another track instead, the pass tries the offered tracks and reports each try; a translated caption request can be refused with HTTP 429.
 - Merging containers and converting subtitles to srt need ffmpeg. Every Windows, Linux glibc and macOS bundle carries it.
-- The work folder is `.ytdlp-tmp` under the output folder. It is removed when the run ends, so a large download needs the disk space and a writable output folder.
+- The work folder is `.ytsumrizer-tmp` under the output folder. It is removed when the run ends, so a large download needs the disk space and a writable output folder.
 
 ## Checksums
 
@@ -141,10 +143,10 @@ The bundled yt-dlp is the official onedir build for the platform. The bundled ff
 From `rust-src/`:
 
 ```
-cargo build --release -p ytdlp-cli
+cargo build --release -p ytsumrizer
 ```
 
-The binary lands at `target/release/ytdlp` (`ytdlp.exe` on Windows), and `rust-toolchain.toml` pins the toolchain. A locally built binary looks for yt-dlp and ffmpeg in `bin/` beside itself, then on PATH.
+The binary lands at `target/release/ytsumrizer` (`ytsumrizer.exe` on Windows), and `rust-toolchain.toml` pins the toolchain. A locally built binary looks for yt-dlp and ffmpeg in `bin/` beside itself, then on PATH.
 
 ## Check
 
@@ -156,7 +158,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-CI runs the same checks on Windows, Linux and macOS, with the menu width and printable-text pins, the musl cross-check and `cargo audit` on Linux. The packaged selftest, `ytdlp --selftest`, runs in every bundle and in the bundle build.
+CI runs the same checks on Windows, Linux and macOS, with the menu width and printable-text pins, the musl cross-check and `cargo audit` on Linux. The packaged selftest, `ytsumrizer --selftest`, runs in every bundle and in the bundle build.
 
 ## Licensing
 

@@ -90,7 +90,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary (crt-static from repo .cargo/config.toml)
         working-directory: rust-src
-        run: cargo build --release -p ytdlp-cli
+        run: cargo build --release -p ytsumrizer
       - name: verify payload pins and assemble
         shell: pwsh
         run: |
@@ -118,9 +118,9 @@ jobs:
           if ($g2 -ne $env:GPL2_SHA256) { throw "GPL-2.0.txt digest mismatch: $g2" }
           $g3 = (Get-FileHash -Algorithm SHA256 rust-src/packaging/GPL-3.0.txt).Hash.ToLower()
           if ($g3 -ne $env:GPL3_SHA256) { throw "GPL-3.0.txt digest mismatch: $g3" }
-          $stage = "dist/ytdlp-cli-v$ver"
+          $stage = "dist/ytsumrizer-v$ver"
           New-Item -ItemType Directory -Force "$stage/bin" | Out-Null
-          Copy-Item rust-src/target/release/ytdlp.exe "$stage/ytdlp.exe"
+          Copy-Item rust-src/target/release/ytsumrizer.exe "$stage/ytsumrizer.exe"
           Copy-Item README.md, CHANGELOG.md, LICENSE, THIRD-PARTY-NOTICES.md "$stage/"
           Copy-Item resources "$stage/" -Recurse
           Copy-Item payload/yt-dlp-win/yt-dlp.exe "$stage/bin/yt-dlp.exe"
@@ -134,7 +134,7 @@ jobs:
           $ff = & "$stage/bin/ffmpeg.exe" -version
           if ($LASTEXITCODE -ne 0 -or "$ff" -notmatch '^ffmpeg version') { throw "staged ffmpeg probe failed: $ff" }
           Write-Host "staged ffmpeg runs: $($ff | Select-Object -First 1)"
-          Compress-Archive -Path $stage -DestinationPath "dist/ytdlp-cli-v$ver-windows.zip"
+          Compress-Archive -Path $stage -DestinationPath "dist/ytsumrizer-v$ver-windows.zip"
       - name: install Inno Setup (the setup.exe it builds needs nothing at run time)
         shell: pwsh
         run: choco install innosetup --no-progress -y
@@ -147,18 +147,18 @@ jobs:
           $ver = $m.Groups[1].Value
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "ISCC.exe not found at $iscc" }
-          $stage = "$PWD/dist/ytdlp-cli-v$ver"
+          $stage = "$PWD/dist/ytsumrizer-v$ver"
           & $iscc "/DAppVer=$ver" "/DStage=$stage" "/O$PWD/dist" "rust-src/packaging/windows-installer.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
-          if (-not (Test-Path "dist/ytdlp-cli-v$ver-windows-setup.exe")) { throw "setup.exe not produced" }
+          if (-not (Test-Path "dist/ytsumrizer-v$ver-windows-setup.exe")) { throw "setup.exe not produced" }
       - name: installer proof - silent install twice, selftest 186/0, one PATH entry, uninstall
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $m = [regex]::Match((Get-Content rust-src/Cargo.toml -Raw), '(?m)^version = "([^"]+)"')
           $ver = $m.Groups[1].Value
-          $setup = "dist/ytdlp-cli-v$ver-windows-setup.exe"
-          $tdir = "$PWD\inst-test\ytdlp-cli"
+          $setup = "dist/ytsumrizer-v$ver-windows-setup.exe"
+          $tdir = "$PWD\inst-test\ytsumrizer"
           # canonical separator form for the registry-value comparisons below;
           # the registry may carry either form
           $tdirN = $tdir.Replace('/', '\')
@@ -175,14 +175,14 @@ jobs:
             }).Count
           }
           Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$tdir" -Wait
-          if (-not (Test-Path "$tdir/ytdlp.exe")) { throw "installed ytdlp.exe missing" }
-          $report = & "$tdir/ytdlp.exe" --selftest | Out-String
+          if (-not (Test-Path "$tdir/ytsumrizer.exe")) { throw "installed ytsumrizer.exe missing" }
+          $report = & "$tdir/ytsumrizer.exe" --selftest | Out-String
           $rc = $LASTEXITCODE
           if ($rc -ne 0) { throw "installed selftest rc $rc" }
           if ($report -notmatch "selftest: 186 checks, 0 failed") { throw "selftest report mismatch: $report" }
-          $pe = (Get-Item "$tdir/ytdlp.exe").VersionInfo
-          if ($pe.FileDescription -ne "ytdlp") { throw "FileDescription: $($pe.FileDescription)" }
-          if ($pe.ProductName -ne "yt-dlp cli") { throw "ProductName: $($pe.ProductName)" }
+          $pe = (Get-Item "$tdir/ytsumrizer.exe").VersionInfo
+          if ($pe.FileDescription -ne "ytsumrizer") { throw "FileDescription: $($pe.FileDescription)" }
+          if ($pe.ProductName -ne "ytsumrizer") { throw "ProductName: $($pe.ProductName)" }
           if ($pe.FileVersion -notlike "$ver*") { throw "FileVersion: $($pe.FileVersion)" }
           foreach ($f in @("bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "GPL-2.0.txt", "GPL-3.0.txt")) {
             if (-not (Test-Path "$tdir/$f")) { throw "installed file missing: $f" }
@@ -224,12 +224,12 @@ jobs:
           $ErrorActionPreference = "Stop"
           $m = [regex]::Match((Get-Content rust-src/Cargo.toml -Raw), '(?m)^version = "([^"]+)"')
           $ver = $m.Groups[1].Value
-          $zip = "dist/ytdlp-cli-v$ver-windows.zip"
+          $zip = "dist/ytsumrizer-v$ver-windows.zip"
           if (-not (Test-Path $zip)) { throw "missing bundle: $zip" }
           $out = "$PWD/zip-test"
           Expand-Archive -Path $zip -DestinationPath $out
-          $root = "$out/ytdlp-cli-v$ver"
-          foreach ($f in @("ytdlp.exe", "bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "CHANGELOG.md", "GPL-2.0.txt", "GPL-3.0.txt", "resources/screenshot ytdlp-cli.png", "resources/archify flow ytdlp-cli.png")) {
+          $root = "$out/ytsumrizer-v$ver"
+          foreach ($f in @("ytsumrizer.exe", "bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "CHANGELOG.md", "GPL-2.0.txt", "GPL-3.0.txt", "resources/screenshot ytsumrizer.png", "resources/archify flow ytsumrizer.png")) {
             if (-not (Test-Path "$root/$f")) { throw "bundle missing: $f" }
           }
           $n = (Get-ChildItem "$root/bin/_internal" -Recurse -File).Count
@@ -246,8 +246,8 @@ jobs:
         with:
           name: windows-bundle
           path: |
-            dist/ytdlp-cli-*.zip
-            dist/ytdlp-cli-*.exe
+            dist/ytsumrizer-*.zip
+            dist/ytsumrizer-*.exe
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -265,7 +265,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary (arm64)
         working-directory: rust-src
-        run: cargo build --release -p ytdlp-cli
+        run: cargo build --release -p ytsumrizer
       - name: verify payload pins and assemble
         shell: pwsh
         run: |
@@ -289,9 +289,9 @@ jobs:
           foreach ($f in @("yt-dlp_arm64.exe", "_internal")) {
             if (-not (Test-Path "payload/yt-dlp-win-arm64/$f")) { throw "yt-dlp arm64 onedir part missing: $f" }
           }
-          $stage = "dist/ytdlp-cli-v$ver"
+          $stage = "dist/ytsumrizer-v$ver"
           New-Item -ItemType Directory -Force "$stage/bin" | Out-Null
-          Copy-Item rust-src/target/release/ytdlp.exe "$stage/ytdlp.exe"
+          Copy-Item rust-src/target/release/ytsumrizer.exe "$stage/ytsumrizer.exe"
           Copy-Item README.md, CHANGELOG.md, LICENSE, THIRD-PARTY-NOTICES.md "$stage/"
           Copy-Item resources "$stage/" -Recurse
           Copy-Item payload/yt-dlp-win-arm64/yt-dlp_arm64.exe "$stage/bin/yt-dlp.exe"
@@ -305,7 +305,7 @@ jobs:
           $ff = & "$stage/bin/ffmpeg.exe" -version
           if ($LASTEXITCODE -ne 0 -or "$ff" -notmatch '^ffmpeg version') { throw "staged ffmpeg probe failed: $ff" }
           Write-Host "staged ffmpeg runs: $($ff | Select-Object -First 1)"
-          Compress-Archive -Path $stage -DestinationPath "dist/ytdlp-cli-v$ver-windows-arm64.zip"
+          Compress-Archive -Path $stage -DestinationPath "dist/ytsumrizer-v$ver-windows-arm64.zip"
       - name: checksums and sizes
         shell: pwsh
         run: |
@@ -322,15 +322,15 @@ jobs:
           $ErrorActionPreference = "Stop"
           $m = [regex]::Match((Get-Content rust-src/Cargo.toml -Raw), '(?m)^version = "([^"]+)"')
           $ver = $m.Groups[1].Value
-          $zip = "dist/ytdlp-cli-v$ver-windows-arm64.zip"
+          $zip = "dist/ytsumrizer-v$ver-windows-arm64.zip"
           if (-not (Test-Path $zip)) { throw "missing bundle: $zip" }
           $out = "$PWD/zip-test-arm64"
           Expand-Archive -Path $zip -DestinationPath $out
-          $root = "$out/ytdlp-cli-v$ver"
-          foreach ($f in @("ytdlp.exe", "bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "CHANGELOG.md", "GPL-2.0.txt", "GPL-3.0.txt", "resources/screenshot ytdlp-cli.png", "resources/archify flow ytdlp-cli.png")) {
+          $root = "$out/ytsumrizer-v$ver"
+          foreach ($f in @("ytsumrizer.exe", "bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "CHANGELOG.md", "GPL-2.0.txt", "GPL-3.0.txt", "resources/screenshot ytsumrizer.png", "resources/archify flow ytsumrizer.png")) {
             if (-not (Test-Path "$root/$f")) { throw "bundle missing: $f" }
           }
-          python rust-src/tools/pe_imports.py "$root/ytdlp.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
+          python rust-src/tools/pe_imports.py "$root/ytsumrizer.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
           if ($LASTEXITCODE -ne 0) { throw "the arm64 cli imports the dynamic CRT" }
           $n = (Get-ChildItem "$root/bin/_internal" -Recurse -File).Count
           if ($n -lt 100) { throw "bundle _internal incomplete: $n files" }
@@ -340,7 +340,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or "$ff" -notmatch '^ffmpeg version') { throw "bundle ffmpeg failed: $ff" }
           pwsh -NoProfile -File rust-src/tools/srt_smoke.ps1 -Exe "$root/bin/srtstripper.exe"
           if ($LASTEXITCODE -ne 0) { throw "bundle srtstripper failed to strip the fixture" }
-          $report = & "$root/ytdlp.exe" --selftest
+          $report = & "$root/ytsumrizer.exe" --selftest
           if ($LASTEXITCODE -ne 0) { throw "packaged selftest rc $LASTEXITCODE" }
           if (($report | Out-String) -notmatch "selftest: 186 checks, 0 failed") { throw "selftest report mismatch: $report" }
           Write-Host "windows arm64 proof passed: _internal files $n, yt-dlp $v, ffmpeg $($ff[0]), selftest 186/0"
@@ -349,7 +349,7 @@ jobs:
         with:
           name: windows-arm64-bundle
           path: |
-            dist/ytdlp-cli-v*-windows-arm64.zip
+            dist/ytsumrizer-v*-windows-arm64.zip
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -364,7 +364,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary
         working-directory: rust-src
-        run: cargo build --release -p ytdlp-cli
+        run: cargo build --release -p ytsumrizer
       - name: verify payload pins and assemble
         run: |
           set -euo pipefail
@@ -384,9 +384,9 @@ jobs:
           unzip -q payload/yt-dlp_linux.zip -d payload/yt-dlp-linux
           test -f payload/yt-dlp-linux/yt-dlp_linux || { echo "yt-dlp_linux.zip lacks the yt-dlp_linux launcher" >&2; exit 1; }
           test -d payload/yt-dlp-linux/_internal || { echo "yt-dlp_linux.zip lacks _internal" >&2; exit 1; }
-          stage="dist/ytdlp-cli-v$ver"
+          stage="dist/ytsumrizer-v$ver"
           mkdir -p "$stage/bin"
-          install -m 0755 rust-src/target/release/ytdlp "$stage/ytdlp"
+          install -m 0755 rust-src/target/release/ytsumrizer "$stage/ytsumrizer"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$stage/"
           cp -a resources "$stage/"
           install -m 0755 payload/yt-dlp-linux/yt-dlp_linux "$stage/bin/yt-dlp"
@@ -396,16 +396,16 @@ jobs:
           install -m 0644 rust-src/packaging/GPL-2.0.txt rust-src/packaging/GPL-3.0.txt "$stage/"
           "$stage/bin/yt-dlp" --version
           "$stage/bin/ffmpeg" -version | head -n 1
-          tar -czf "dist/ytdlp-cli-v$ver-linux.tar.gz" -C dist "ytdlp-cli-v$ver"
+          tar -czf "dist/ytsumrizer-v$ver-linux.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
           sha256sum *.tar.gz > SHA256SUMS
           cat SHA256SUMS
-          ls -l ytdlp-cli-*.tar.gz
+          ls -l ytsumrizer-*.tar.gz
       - name: bundle proof - the tar carries the onedir tree and ffmpeg
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
-          top="ytdlp-cli-v$ver"
+          top="ytsumrizer-v$ver"
           tarball="dist/$top-linux.tar.gz"
           test -f "$tarball"
           list="dist/$top-linux.list"
@@ -413,8 +413,8 @@ jobs:
           grep -qx "$top/bin/yt-dlp" "$list"
           grep -qx "$top/bin/ffmpeg" "$list"
           grep -qx "$top/bin/srtstripper" "$list"
-          grep -qx "$top/resources/screenshot ytdlp-cli.png" "$list"
-          grep -qx "$top/resources/archify flow ytdlp-cli.png" "$list"
+          grep -qx "$top/resources/screenshot ytsumrizer.png" "$list"
+          grep -qx "$top/resources/archify flow ytsumrizer.png" "$list"
           n=$(grep -c "^$top/bin/_internal/" "$list" || true)
           test "$n" -ge 100
           echo "linux tar: $n _internal entries"
@@ -423,12 +423,12 @@ jobs:
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
           mkdir -p dist/run
-          tar -xzf "dist/ytdlp-cli-v$ver-linux.tar.gz" -C dist/run
-          root="dist/run/ytdlp-cli-v$ver"
+          tar -xzf "dist/ytsumrizer-v$ver-linux.tar.gz" -C dist/run
+          root="dist/run/ytsumrizer-v$ver"
           "$root/bin/yt-dlp" --version
           "$root/bin/ffmpeg" -version | head -n 1
           bash rust-src/tools/srt_smoke.sh "$root/bin/srtstripper"
-          report=$("$root/ytdlp" --selftest)
+          report=$("$root/ytsumrizer" --selftest)
           echo "$report" | grep -q "selftest: 186 checks, 0 failed"
           echo "$report" | tail -n 3
           echo "linux run proof passed: onedir payload, ffmpeg and srtstripper run, selftest 186/0"
@@ -436,7 +436,7 @@ jobs:
         with:
           name: linux-bundle
           path: |
-            dist/ytdlp-cli-*.tar.gz
+            dist/ytsumrizer-*.tar.gz
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -451,7 +451,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary
         working-directory: rust-src
-        run: cargo build --release -p ytdlp-cli
+        run: cargo build --release -p ytsumrizer
       - name: verify payload pins and assemble
         run: |
           set -euo pipefail
@@ -471,9 +471,9 @@ jobs:
           unzip -q payload/yt-dlp_linux_aarch64.zip -d payload/yt-dlp-linux-arm64
           test -f payload/yt-dlp-linux-arm64/yt-dlp_linux_aarch64 || { echo "yt-dlp_linux_aarch64.zip lacks the launcher" >&2; exit 1; }
           test -d payload/yt-dlp-linux-arm64/_internal || { echo "yt-dlp_linux_aarch64.zip lacks _internal" >&2; exit 1; }
-          stage="dist/ytdlp-cli-v$ver"
+          stage="dist/ytsumrizer-v$ver"
           mkdir -p "$stage/bin"
-          install -m 0755 rust-src/target/release/ytdlp "$stage/ytdlp"
+          install -m 0755 rust-src/target/release/ytsumrizer "$stage/ytsumrizer"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$stage/"
           cp -a resources "$stage/"
           install -m 0755 payload/yt-dlp-linux-arm64/yt-dlp_linux_aarch64 "$stage/bin/yt-dlp"
@@ -483,16 +483,16 @@ jobs:
           install -m 0644 rust-src/packaging/GPL-2.0.txt rust-src/packaging/GPL-3.0.txt "$stage/"
           "$stage/bin/yt-dlp" --version
           "$stage/bin/ffmpeg" -version | head -n 1
-          tar -czf "dist/ytdlp-cli-v$ver-linux-arm64.tar.gz" -C dist "ytdlp-cli-v$ver"
+          tar -czf "dist/ytsumrizer-v$ver-linux-arm64.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
-          sha256sum ytdlp-cli-v$ver-linux-arm64.tar.gz > SHA256SUMS
+          sha256sum ytsumrizer-v$ver-linux-arm64.tar.gz > SHA256SUMS
           cat SHA256SUMS
-          ls -l ytdlp-cli-v$ver-linux-arm64.tar.gz
+          ls -l ytsumrizer-v$ver-linux-arm64.tar.gz
       - name: bundle proof - the tar carries the onedir tree and ffmpeg
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
-          top="ytdlp-cli-v$ver"
+          top="ytsumrizer-v$ver"
           tarball="dist/$top-linux-arm64.tar.gz"
           test -f "$tarball"
           list="dist/$top-linux-arm64.list"
@@ -500,8 +500,8 @@ jobs:
           grep -qx "$top/bin/yt-dlp" "$list"
           grep -qx "$top/bin/ffmpeg" "$list"
           grep -qx "$top/bin/srtstripper" "$list"
-          grep -qx "$top/resources/screenshot ytdlp-cli.png" "$list"
-          grep -qx "$top/resources/archify flow ytdlp-cli.png" "$list"
+          grep -qx "$top/resources/screenshot ytsumrizer.png" "$list"
+          grep -qx "$top/resources/archify flow ytsumrizer.png" "$list"
           n=$(grep -c "^$top/bin/_internal/" "$list" || true)
           test "$n" -ge 100
           echo "linux arm64 tar: $n _internal entries"
@@ -510,12 +510,12 @@ jobs:
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
           mkdir -p dist/run
-          tar -xzf "dist/ytdlp-cli-v$ver-linux-arm64.tar.gz" -C dist/run
-          root="dist/run/ytdlp-cli-v$ver"
+          tar -xzf "dist/ytsumrizer-v$ver-linux-arm64.tar.gz" -C dist/run
+          root="dist/run/ytsumrizer-v$ver"
           "$root/bin/yt-dlp" --version
           "$root/bin/ffmpeg" -version | head -n 1
           bash rust-src/tools/srt_smoke.sh "$root/bin/srtstripper"
-          report=$("$root/ytdlp" --selftest)
+          report=$("$root/ytsumrizer" --selftest)
           echo "$report" | grep -q "selftest: 186 checks, 0 failed"
           echo "$report" | tail -n 3
           echo "linux arm64 run proof passed: onedir payload, ffmpeg and srtstripper run, selftest 186/0"
@@ -523,7 +523,7 @@ jobs:
         with:
           name: linux-arm64-bundle
           path: |
-            dist/ytdlp-cli-v*-linux-arm64.tar.gz
+            dist/ytsumrizer-v*-linux-arm64.tar.gz
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -543,7 +543,7 @@ jobs:
           sudo apt-get install -y musl-tools
       - name: build the musl release binary
         working-directory: rust-src
-        run: cargo build --release -p ytdlp-cli --target x86_64-unknown-linux-musl
+        run: cargo build --release -p ytsumrizer --target x86_64-unknown-linux-musl
       - name: assemble the bundle (no yt-dlp, no ffmpeg - apk provides the runtime; the first-party srtstripper rides along)
         run: |
           set -euo pipefail
@@ -555,35 +555,35 @@ jobs:
             echo "$3  $2" | sha256sum -c -
           }
           get_pinned "$SRTSTRIPPER_URL_BASE/srtstripper-linux-x86_64-musl" payload/srtstripper-musl "$SRTSTRIPPER_MUSL_SHA256"
-          stage="dist/ytdlp-cli-v$ver"
+          stage="dist/ytsumrizer-v$ver"
           mkdir -p "$stage/bin"
-          install -m 0755 rust-src/target/x86_64-unknown-linux-musl/release/ytdlp "$stage/ytdlp"
+          install -m 0755 rust-src/target/x86_64-unknown-linux-musl/release/ytsumrizer "$stage/ytsumrizer"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$stage/"
           cp -a resources "$stage/"
           install -m 0755 payload/srtstripper-musl "$stage/bin/srtstripper"
-          tar -czf "dist/ytdlp-cli-v$ver-linux-musl.tar.gz" -C dist "ytdlp-cli-v$ver"
+          tar -czf "dist/ytsumrizer-v$ver-linux-musl.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
-          sha256sum ytdlp-cli-v$ver-linux-musl.tar.gz > SHA256SUMS
+          sha256sum ytsumrizer-v$ver-linux-musl.tar.gz > SHA256SUMS
           cat SHA256SUMS
-          ls -l ytdlp-cli-v$ver-linux-musl.tar.gz
+          ls -l ytsumrizer-v$ver-linux-musl.tar.gz
       - name: run proof - static link, packaged selftest, cli-only payload
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
           mkdir -p dist/run
-          tar -xzf "dist/ytdlp-cli-v$ver-linux-musl.tar.gz" -C dist/run
-          test -f "dist/run/ytdlp-cli-v$ver/resources/screenshot ytdlp-cli.png"
-          test -f "dist/run/ytdlp-cli-v$ver/resources/archify flow ytdlp-cli.png"
-          bin="dist/run/ytdlp-cli-v$ver/ytdlp"
+          tar -xzf "dist/ytsumrizer-v$ver-linux-musl.tar.gz" -C dist/run
+          test -f "dist/run/ytsumrizer-v$ver/resources/screenshot ytsumrizer.png"
+          test -f "dist/run/ytsumrizer-v$ver/resources/archify flow ytsumrizer.png"
+          bin="dist/run/ytsumrizer-v$ver/ytsumrizer"
           file "$bin"
           if ! file "$bin" | grep -Eq 'statically linked|static-pie'; then
             echo "not a static build - refusing"; exit 1
           fi
-          if tar -tzf "dist/ytdlp-cli-v$ver-linux-musl.tar.gz" | grep -q 'bin/yt-dlp'; then
+          if tar -tzf "dist/ytsumrizer-v$ver-linux-musl.tar.gz" | grep -q 'bin/yt-dlp'; then
             echo "the musl bundle must not carry yt-dlp"; exit 1
           fi
-          echo "$SRTSTRIPPER_MUSL_SHA256  dist/run/ytdlp-cli-v$ver/bin/srtstripper" | sha256sum -c -
-          bash rust-src/tools/srt_smoke.sh "dist/run/ytdlp-cli-v$ver/bin/srtstripper"
+          echo "$SRTSTRIPPER_MUSL_SHA256  dist/run/ytsumrizer-v$ver/bin/srtstripper" | sha256sum -c -
+          bash rust-src/tools/srt_smoke.sh "dist/run/ytsumrizer-v$ver/bin/srtstripper"
           report=$("$bin" --selftest)
           echo "$report" | grep -q "selftest: 186 checks, 0 failed"
           echo "$report" | tail -n 3
@@ -592,7 +592,7 @@ jobs:
         with:
           name: linux-musl-bundle
           path: |
-            dist/ytdlp-cli-v*-linux-musl.tar.gz
+            dist/ytsumrizer-v*-linux-musl.tar.gz
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -612,7 +612,7 @@ jobs:
           sudo apt-get install -y musl-tools
       - name: build the musl release binary
         working-directory: rust-src
-        run: cargo build --release -p ytdlp-cli --target aarch64-unknown-linux-musl
+        run: cargo build --release -p ytsumrizer --target aarch64-unknown-linux-musl
       - name: assemble the bundle (no yt-dlp, no ffmpeg - apk provides the runtime; the first-party srtstripper rides along)
         run: |
           set -euo pipefail
@@ -624,35 +624,35 @@ jobs:
             echo "$3  $2" | sha256sum -c -
           }
           get_pinned "$SRTSTRIPPER_URL_BASE/srtstripper-linux-aarch64-musl" payload/srtstripper-musl "$SRTSTRIPPER_LINUX_ARM64_MUSL_SHA256"
-          stage="dist/ytdlp-cli-v$ver"
+          stage="dist/ytsumrizer-v$ver"
           mkdir -p "$stage/bin"
-          install -m 0755 rust-src/target/aarch64-unknown-linux-musl/release/ytdlp "$stage/ytdlp"
+          install -m 0755 rust-src/target/aarch64-unknown-linux-musl/release/ytsumrizer "$stage/ytsumrizer"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$stage/"
           cp -a resources "$stage/"
           install -m 0755 payload/srtstripper-musl "$stage/bin/srtstripper"
-          tar -czf "dist/ytdlp-cli-v$ver-linux-arm64-musl.tar.gz" -C dist "ytdlp-cli-v$ver"
+          tar -czf "dist/ytsumrizer-v$ver-linux-arm64-musl.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
-          sha256sum ytdlp-cli-v$ver-linux-arm64-musl.tar.gz > SHA256SUMS
+          sha256sum ytsumrizer-v$ver-linux-arm64-musl.tar.gz > SHA256SUMS
           cat SHA256SUMS
-          ls -l ytdlp-cli-v$ver-linux-arm64-musl.tar.gz
+          ls -l ytsumrizer-v$ver-linux-arm64-musl.tar.gz
       - name: run proof - static link, packaged selftest, cli-only payload
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
           mkdir -p dist/run
-          tar -xzf "dist/ytdlp-cli-v$ver-linux-arm64-musl.tar.gz" -C dist/run
-          test -f "dist/run/ytdlp-cli-v$ver/resources/screenshot ytdlp-cli.png"
-          test -f "dist/run/ytdlp-cli-v$ver/resources/archify flow ytdlp-cli.png"
-          bin="dist/run/ytdlp-cli-v$ver/ytdlp"
+          tar -xzf "dist/ytsumrizer-v$ver-linux-arm64-musl.tar.gz" -C dist/run
+          test -f "dist/run/ytsumrizer-v$ver/resources/screenshot ytsumrizer.png"
+          test -f "dist/run/ytsumrizer-v$ver/resources/archify flow ytsumrizer.png"
+          bin="dist/run/ytsumrizer-v$ver/ytsumrizer"
           file "$bin"
           if ! file "$bin" | grep -Eq 'statically linked|static-pie'; then
             echo "not a static build - refusing"; exit 1
           fi
-          if tar -tzf "dist/ytdlp-cli-v$ver-linux-arm64-musl.tar.gz" | grep -q 'bin/yt-dlp'; then
+          if tar -tzf "dist/ytsumrizer-v$ver-linux-arm64-musl.tar.gz" | grep -q 'bin/yt-dlp'; then
             echo "the musl bundle must not carry yt-dlp"; exit 1
           fi
-          echo "$SRTSTRIPPER_LINUX_ARM64_MUSL_SHA256  dist/run/ytdlp-cli-v$ver/bin/srtstripper" | sha256sum -c -
-          bash rust-src/tools/srt_smoke.sh "dist/run/ytdlp-cli-v$ver/bin/srtstripper"
+          echo "$SRTSTRIPPER_LINUX_ARM64_MUSL_SHA256  dist/run/ytsumrizer-v$ver/bin/srtstripper" | sha256sum -c -
+          bash rust-src/tools/srt_smoke.sh "dist/run/ytsumrizer-v$ver/bin/srtstripper"
           report=$("$bin" --selftest)
           echo "$report" | grep -q "selftest: 186 checks, 0 failed"
           echo "$report" | tail -n 3
@@ -661,7 +661,7 @@ jobs:
         with:
           name: linux-arm64-musl-bundle
           path: |
-            dist/ytdlp-cli-v*-linux-arm64-musl.tar.gz
+            dist/ytsumrizer-v*-linux-arm64-musl.tar.gz
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -676,7 +676,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary
         working-directory: rust-src
-        run: cargo build --release -p ytdlp-cli
+        run: cargo build --release -p ytsumrizer
       - name: verify payload pins, assemble the tree and build the pkg
         run: |
           set -euo pipefail
@@ -697,68 +697,68 @@ jobs:
           test -f payload/yt-dlp-macos/yt-dlp_macos
           test -d payload/yt-dlp-macos/_internal
           # the payload tree, shaped for the pkg's --install-location /:
-          # /usr/local/ytdlp-cli is the app (portable layout), /usr/local/bin/ytdlp
+          # /usr/local/ytsumrizer is the app (portable layout), /usr/local/bin/ytsumrizer
           # is the symlink that puts it on PATH
           root=dist/pkg-root
-          app="$root/usr/local/ytdlp-cli"
+          app="$root/usr/local/ytsumrizer"
           mkdir -p "$app/bin" "$root/usr/local/bin"
-          install -m 0755 rust-src/target/release/ytdlp "$app/ytdlp"
+          install -m 0755 rust-src/target/release/ytsumrizer "$app/ytsumrizer"
           install -m 0755 rust-src/packaging/uninstall-macos.sh "$app/uninstall-macos.sh"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$app/"
           cp -a resources "$app/"
           install -m 0755 payload/yt-dlp-macos/yt-dlp_macos "$app/bin/yt-dlp"
           cp -a payload/yt-dlp-macos/_internal "$app/bin/_internal"
           "$app/bin/yt-dlp" --version
-          shasum -a 256 "$app/bin/yt-dlp" | awk '{print $1}' > dist/ytdlp-binary.sha256
+          shasum -a 256 "$app/bin/yt-dlp" | awk '{print $1}' > dist/ytsumrizer-binary.sha256
           install -m 0755 payload/ffmpeg-osx-arm64 "$app/bin/ffmpeg"
           install -m 0755 payload/srtstripper-macos "$app/bin/srtstripper"
           install -m 0644 rust-src/packaging/GPL-2.0.txt rust-src/packaging/GPL-3.0.txt "$app/"
-          ln -s ../ytdlp-cli/ytdlp "$root/usr/local/bin/ytdlp"
-          file "$app/ytdlp" "$app/bin/yt-dlp" "$app/bin/ffmpeg" "$app/bin/srtstripper"
+          ln -s ../ytsumrizer/ytsumrizer "$root/usr/local/bin/ytsumrizer"
+          file "$app/ytsumrizer" "$app/bin/yt-dlp" "$app/bin/ffmpeg" "$app/bin/srtstripper"
           # the pkg is named -macos-arm64.pkg; the runner must be Apple
           # silicon and every payload must carry an arm64 slice
-          for f in "$app/ytdlp" "$app/bin/yt-dlp" "$app/bin/ffmpeg" "$app/bin/srtstripper"; do
+          for f in "$app/ytsumrizer" "$app/bin/yt-dlp" "$app/bin/ffmpeg" "$app/bin/srtstripper"; do
             file "$f" | grep -q 'arm64' || { echo "not an arm64 binary: $f" >&2; exit 1; }
           done
           mkdir -p dist/pkg-scripts
           install -m 0755 rust-src/packaging/macos-pkg-postinstall.sh dist/pkg-scripts/postinstall
           pkgbuild --root "$root" --install-location / --scripts dist/pkg-scripts \
-            --identifier com.github.chezhenkie.ytdlp-cli --version "$ver" \
-            "dist/ytdlp-cli-v$ver-macos-arm64.pkg"
-          pkgutil --payload-files "dist/ytdlp-cli-v$ver-macos-arm64.pkg" > dist/pkg-payload.txt
+            --identifier com.github.chezhenkie.ytsumrizer --version "$ver" \
+            "dist/ytsumrizer-v$ver-macos-arm64.pkg"
+          pkgutil --payload-files "dist/ytsumrizer-v$ver-macos-arm64.pkg" > dist/pkg-payload.txt
           head -40 dist/pkg-payload.txt
-          grep -q 'ytdlp-cli/bin/_internal' dist/pkg-payload.txt
-          test "$(grep -c 'ytdlp-cli/bin/_internal' dist/pkg-payload.txt)" -ge 100
-          grep -q 'ytdlp-cli/resources/screenshot ytdlp-cli.png' dist/pkg-payload.txt
-          grep -q 'ytdlp-cli/resources/archify flow ytdlp-cli.png' dist/pkg-payload.txt
+          grep -q 'ytsumrizer/bin/_internal' dist/pkg-payload.txt
+          test "$(grep -c 'ytsumrizer/bin/_internal' dist/pkg-payload.txt)" -ge 100
+          grep -q 'ytsumrizer/resources/screenshot ytsumrizer.png' dist/pkg-payload.txt
+          grep -q 'ytsumrizer/resources/archify flow ytsumrizer.png' dist/pkg-payload.txt
           echo "pkg payload carries the onedir tree"
       - name: installer proof - install the pkg, run it, uninstall via the shipped script
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
-          pkg="dist/ytdlp-cli-v$ver-macos-arm64.pkg"
+          pkg="dist/ytsumrizer-v$ver-macos-arm64.pkg"
           sudo installer -pkg "$pkg" -target /
-          test -L /usr/local/bin/ytdlp
-          report=$(/usr/local/bin/ytdlp --selftest)
+          test -L /usr/local/bin/ytsumrizer
+          report=$(/usr/local/bin/ytsumrizer --selftest)
           echo "$report" | tail -3
           echo "$report" | grep -q "selftest: 186 checks, 0 failed"
           # the tree must be writable by the user running it (settings.json
           # and yt-dlp -U both write into the tree)
-          touch /usr/local/ytdlp-cli/.wtest && rm /usr/local/ytdlp-cli/.wtest
-          echo "$(cat dist/ytdlp-binary.sha256)  /usr/local/ytdlp-cli/bin/yt-dlp" | shasum -a 256 -c -
-          test -d /usr/local/ytdlp-cli/bin/_internal
-          test "$(find /usr/local/ytdlp-cli/bin/_internal -type f | wc -l | tr -d ' ')" -ge 100
-          /usr/local/ytdlp-cli/bin/yt-dlp --version
-          echo "$FFMPEG_MACOS_SHA256  /usr/local/ytdlp-cli/bin/ffmpeg" | shasum -a 256 -c -
-          echo "$SRTSTRIPPER_MACOS_SHA256  /usr/local/ytdlp-cli/bin/srtstripper" | shasum -a 256 -c -
-          bash rust-src/tools/srt_smoke.sh /usr/local/ytdlp-cli/bin/srtstripper
+          touch /usr/local/ytsumrizer/.wtest && rm /usr/local/ytsumrizer/.wtest
+          echo "$(cat dist/ytsumrizer-binary.sha256)  /usr/local/ytsumrizer/bin/yt-dlp" | shasum -a 256 -c -
+          test -d /usr/local/ytsumrizer/bin/_internal
+          test "$(find /usr/local/ytsumrizer/bin/_internal -type f | wc -l | tr -d ' ')" -ge 100
+          /usr/local/ytsumrizer/bin/yt-dlp --version
+          echo "$FFMPEG_MACOS_SHA256  /usr/local/ytsumrizer/bin/ffmpeg" | shasum -a 256 -c -
+          echo "$SRTSTRIPPER_MACOS_SHA256  /usr/local/ytsumrizer/bin/srtstripper" | shasum -a 256 -c -
+          bash rust-src/tools/srt_smoke.sh /usr/local/ytsumrizer/bin/srtstripper
           # the product claims macOS 15.0+ on arm64; pkgbuild emits no
           # Distribution XML, so the claim lives in the Mach-O load commands.
           # every shipped binary must run on the stated floor. the shaka
           # ffmpeg payload is built for 15.0 and sets the bundle floor;
           # the cli (11.0) and the yt-dlp launcher (10.13) sit below it.
           floor=15.0
-          for f in /usr/local/ytdlp-cli/ytdlp /usr/local/ytdlp-cli/bin/yt-dlp /usr/local/ytdlp-cli/bin/ffmpeg /usr/local/ytdlp-cli/bin/srtstripper; do
+          for f in /usr/local/ytsumrizer/ytsumrizer /usr/local/ytsumrizer/bin/yt-dlp /usr/local/ytsumrizer/bin/ffmpeg /usr/local/ytsumrizer/bin/srtstripper; do
             # the arm64 slice, not the x86_64 slice of a universal binary
             m=$(otool -arch arm64 -l "$f" | awk '
               $1 == "minos" { print $2; exit }
@@ -770,16 +770,16 @@ jobs:
             echo "minos $m  $f"
           done
           echo "macos floor - $floor arm64 on all shipped binaries"
-          /usr/local/ytdlp-cli/ytdlp --check > dist/installed-check.txt
+          /usr/local/ytsumrizer/ytsumrizer --check > dist/installed-check.txt
           grep -q "ffmpeg dir" dist/installed-check.txt
           grep -q "yt-dlp" dist/installed-check.txt
-          sudo /usr/local/ytdlp-cli/uninstall-macos.sh
-          if [ -L /usr/local/bin/ytdlp ] || [ -e /usr/local/bin/ytdlp ]; then
+          sudo /usr/local/ytsumrizer/uninstall-macos.sh
+          if [ -L /usr/local/bin/ytsumrizer ] || [ -e /usr/local/bin/ytsumrizer ]; then
             echo "PATH symlink survived the uninstall" >&2
             exit 1
           fi
-          test ! -e /usr/local/ytdlp-cli
-          if pkgutil --pkg-info com.github.chezhenkie.ytdlp-cli >/dev/null 2>&1; then
+          test ! -e /usr/local/ytsumrizer
+          if pkgutil --pkg-info com.github.chezhenkie.ytsumrizer >/dev/null 2>&1; then
             echo "pkg receipt survived the uninstall" >&2
             exit 1
           fi
@@ -790,11 +790,11 @@ jobs:
           cd dist
           shasum -a 256 *.pkg > SHA256SUMS
           cat SHA256SUMS
-          ls -l ytdlp-cli-*.pkg
+          ls -l ytsumrizer-*.pkg
       - uses: actions/upload-artifact@v4
         with:
           name: macos-pkg
           path: |
-            dist/ytdlp-cli-*.pkg
+            dist/ytsumrizer-*.pkg
             dist/SHA256SUMS
           if-no-files-found: error

@@ -13,18 +13,15 @@ fn main() {
         // the Explorer/task-manager "file description" stays a bare
         // name: the long descriptive text propagates into places with
         // no room for it (owner call 2026-10-17g)
-        res.set("FileDescription", "ytdlp");
-        res.set("ProductName", "yt-dlp cli");
+        res.set("FileDescription", "ytsumrizer");
+        res.set("ProductName", "ytsumrizer");
         res.set("CompanyName", "chezhenkie");
         res.set("LegalCopyright", "MIT License");
         res.set("FileVersion", &format!("{version}.0"));
         res.set("ProductVersion", &version);
-        res.set("InternalName", "ytdlp");
-        res.set("OriginalFilename", "ytdlp.exe");
-        res.set(
-            "Comments",
-            "https://github.com/chezhenkie/ytdlp-cli-youtube-downloader",
-        );
+        res.set("InternalName", "ytsumrizer");
+        res.set("OriginalFilename", "ytsumrizer.exe");
+        res.set("Comments", "https://github.com/chezhenkie/ytsumrizer");
         // The taskbar/Explorer icon (packaging/icon.ico, drawn from icon.svg).
         res.set_icon("../packaging/icon.ico");
         if let Err(e) = res.compile() {

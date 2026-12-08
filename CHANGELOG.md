@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+#### All platforms
+
+* The app is ytsumrizer. The binary, release bundles, install folders, downloads folder and repository carry the new name; download behavior is unchanged.
+
 ## 2.14.1
 
 ### Changes

@@ -1,17 +1,17 @@
 [package]
-name = "ytdlp-cli"
+name = "ytsumrizer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "yt-dlp cli - text-menu download wrapper around yt-dlp (native port)."
+description = "youtube summarizer downloader and agent-skill - user friendly with nice cli"
 
 [lib]
-name = "ytdlp_cli"
+name = "ytsumrizer"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ytdlp"
+name = "ytsumrizer"
 path = "src/main.rs"
 
 # The capability table in the specsheet (section 4): std has no
