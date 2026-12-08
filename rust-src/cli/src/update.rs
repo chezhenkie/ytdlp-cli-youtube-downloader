@@ -56,8 +56,8 @@ pub struct UpdateCtx<'a> {
     pub probe: &'a mut dyn FnMut(&str) -> (String, i64),
     /// `<binary> --selftest` to completion, the rc.
     pub selftest: &'a mut dyn FnMut(&str) -> i64,
-    /// `subprocess.call([binary, "-U"])`: spawn with the stdio
-    /// inherited, wait, answer the rc.
+    /// `subprocess.call([binary, "-U"])`: spawn with stdout and stderr
+    /// discarded, wait, answer the rc.
     pub call: &'a mut dyn FnMut(&str, &[String]) -> i64,
     /// `time.time()`.
     pub now: &'a mut dyn FnMut() -> f64,
@@ -674,7 +674,7 @@ fn swap_payload(
 }
 
 /// `auto_update_check(s, force)`: the startup notice for a newer
-/// published version, and the forced form `--update` and menu item 13
+/// published version, and the forced form `--update` and menu item 12
 /// run. It asks before it touches anything and, unless forced,
 /// throttles itself to one network check a day and stays silent when the
 /// network is gone. Returns true only when the image was replaced.
@@ -801,7 +801,7 @@ pub fn auto_update_check(s: &mut Obj, force: bool, ctx: &mut UpdateCtx) -> Resul
     Ok(ok)
 }
 
-/// `update_all(s)`: menu item 13 and `--update`, both updatable halves.
+/// `update_all(s)`: menu item 12 and `--update`, both updatable halves.
 /// Returns true when either one moved.
 pub fn update_all(s: &mut Obj, ctx: &mut UpdateCtx) -> Result<bool, UpdErr> {
     tty::emit_line(&ctx.sink, "  yt-dlp");
@@ -961,7 +961,7 @@ mod tests {
             auto_update_check(s, force, &mut ctx)
         }
 
-        /// Run `update_all` (menu item 13 and `--update`).
+        /// Run `update_all` (menu item 12 and `--update`).
         fn all(&mut self, s: &mut Obj) -> Result<bool, UpdErr> {
             let sink = self.sink();
             let Self {
