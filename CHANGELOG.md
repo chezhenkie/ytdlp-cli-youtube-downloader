@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.13.0
+
+### Changes
+
+#### All platforms
+
+* The `s` summary saves the video description. Every summary pass writes the info field as a `.txt` beside the text, whatever the stored info field setting says, and the run reports `summary - info field saved`. The description carries the context and links the text refers to.
+
+### Fixes
+
+#### All platforms
+
+* A long video title stays on one line. The title line above the progress wrapped at the console width and the next frame then cleared only its last row, so the progress painted under a stray fragment. The line is cut to the window width with an ellipsis.
+
 ## 2.12.0
 
 ### Changes

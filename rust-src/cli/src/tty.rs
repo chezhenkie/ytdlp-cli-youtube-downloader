@@ -24,7 +24,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::term::{
-    A_GREY, DOTS, FRAME_SECS, Spinner, c, flat_frames, flat_freeze, plain_cells, render_cells,
+    A_GREY, DOTS, FRAME_SECS, Spinner, c, cut_to_width, dwidth, flat_frames, flat_freeze,
+    plain_cells, render_cells,
 };
 
 /// Locking that ignores poisoning: a panicking writer must not take the
@@ -1512,7 +1513,8 @@ impl StageLive {
     /// prints above the moving stage line: the progress line is cleared
     /// and the title written in its place, then the animator's next frame
     /// repaints under it. A repeated name (the second stream of a merge,
-    /// or the same title again) prints nothing.
+    /// or the same title again) prints nothing. The name is cut to the
+    /// console width so a long title cannot wrap into the progress line.
     pub fn set_title(&self, title: &str) {
         {
             let mut state = lock(&self.state);
@@ -1521,13 +1523,32 @@ impl StageLive {
             }
             state.title = Some(title.to_string());
         }
+        let shown = fit_title(title, terminal_size_stdout());
         let mut out = lock(&self.sink);
         if self.use_color {
             out.write("\r\x1b[K");
         }
-        out.write(&format!("  {}\n", c(self.use_color, A_GREY, title)));
+        out.write(&format!("  {}\n", c(self.use_color, A_GREY, &shown)));
         out.flush();
     }
+}
+
+/// The title as the stage prints it: one line, cut to the console width
+/// with an ellipsis, so a long name never wraps and mixes with the
+/// progress line underneath. Two leading spaces and one spare column are
+/// the margin; without a console size the name is printed whole.
+fn fit_title(title: &str, terminal: Option<(i64, i64)>) -> String {
+    let Some((columns, _)) = terminal else {
+        return title.to_string();
+    };
+    let maxw = columns - 3;
+    if maxw < 4 {
+        return String::new();
+    }
+    if dwidth(title) <= maxw {
+        return title.to_string();
+    }
+    format!("{}...", cut_to_width(title, maxw - 3))
 }
 
 /// A dropped Stage stops its spin thread promptly. Python's daemon
@@ -1985,6 +2006,21 @@ mod tests {
         stage.live_handle().set_title("My Video");
         assert_eq!(rec.text(), "  My Video\n");
         assert_eq!(rec.flush_count(), 1);
+    }
+
+    /// A long name is cut to the console width with an ellipsis, so the
+    /// title line never wraps into the progress line.
+    #[test]
+    fn stage_title_fits_the_console_width() {
+        let long = "The Market Expects a Fed Rate Hike and a Wall Street Veteran Disagrees";
+        assert_eq!(fit_title("Short", Some((40, 20))), "Short");
+        let fitted = fit_title(long, Some((40, 20)));
+        assert_eq!(fitted, format!("{}...", cut_to_width(long, 34)));
+        assert!(2 + dwidth(&fitted) < 40, "line fits: {fitted:?}");
+        assert_eq!(fit_title(long, None), long, "no size, no cut");
+        let wide = "\u{5bbd}".repeat(30);
+        let fitted = fit_title(&wide, Some((20, 10)));
+        assert!(2 + dwidth(&fitted) < 20, "wide chars fit: {fitted:?}");
     }
 
     /// The live percentage comes from the digits left of the first `%`;

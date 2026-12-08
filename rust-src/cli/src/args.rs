@@ -385,14 +385,17 @@ pub fn build_args(
 /// `build_sub_args(s, url, ffdir)`: the subtitle-only pass, same output
 /// template, `--skip-download`; never counts as a failure for the
 /// download. `srt` conversion needs ffmpeg, else `vtt` in place. The
-/// `has_node` lookup is injected lazily like in `build_args` (python
-/// queries PATH at the very end of this function).
+/// `description` flag adds `--write-description` for the summary grab,
+/// which saves the info field beside the text whatever the stored
+/// setting says. The `has_node` lookup is injected lazily like in
+/// `build_args` (python queries PATH at the very end of this function).
 pub fn build_sub_args(
     s: &Obj,
     url: &str,
     ffdir: Option<&str>,
     root: &str,
     auto: Option<&str>,
+    description: bool,
     has_node: &mut dyn FnMut() -> bool,
 ) -> Result<Vec<String>, ShapeKind> {
     let mut opts = output_args(s, root, auto)?;
@@ -414,6 +417,9 @@ pub fn build_sub_args(
     opts.push("--sub-langs".to_string());
     opts.push(sub_lang_patterns(Some(&langs)));
     opts.push("--no-playlist".to_string());
+    if description {
+        opts.push("--write-description".to_string());
+    }
     opts.push("--newline".to_string());
     opts.push("--convert-subs".to_string());
     opts.push(if ffdir.is_some() { "srt" } else { "vtt" }.to_string());
@@ -704,7 +710,8 @@ mod tests {
         let base = settings(&[("output_dir", Value::Str("out".into()))]);
         let head = output_args(&base, "root", None).unwrap();
 
-        let argv = build_sub_args(&base, "u", Some("/ff"), "root", None, &mut || false).unwrap();
+        let argv =
+            build_sub_args(&base, "u", Some("/ff"), "root", None, false, &mut || false).unwrap();
         let mut expect = head.clone();
         expect.extend(strings(&[
             "--skip-download",
@@ -723,33 +730,54 @@ mod tests {
         assert_eq!(argv, expect);
 
         // no ffmpeg: vtt in place, no location flag
-        let argv = build_sub_args(&base, "u", None, "root", None, &mut || false).unwrap();
+        let argv = build_sub_args(&base, "u", None, "root", None, false, &mut || false).unwrap();
         let at = argv.iter().position(|a| a == "--convert-subs").unwrap();
         assert_eq!(argv[at + 1], "vtt");
         assert!(!argv.contains(&"--ffmpeg-location".to_string()));
 
         // node flag lands after the ffmpeg location, before the url
-        let argv = build_sub_args(&base, "u", Some("/ff"), "root", None, &mut || true).unwrap();
+        let argv =
+            build_sub_args(&base, "u", Some("/ff"), "root", None, false, &mut || true).unwrap();
         assert_eq!(argv[argv.len() - 3], "--js-runtimes");
         assert_eq!(argv[argv.len() - 1], "u");
 
         // lang values render through str() first
         let mut s = base.clone();
         config::set(&mut s, "subtitle_langs", Value::Int(5));
-        let argv = build_sub_args(&s, "u", None, "root", None, &mut || false).unwrap();
+        let argv = build_sub_args(&s, "u", None, "root", None, false, &mut || false).unwrap();
         assert!(argv.contains(&"(?-i:5(?:-[A-Z]{2})?)$".to_string()));
         config::set(
             &mut s,
             "subtitle_langs",
             Value::Arr(vec![Value::Str("en".into())]),
         );
-        let argv = build_sub_args(&s, "u", None, "root", None, &mut || false).unwrap();
+        let argv = build_sub_args(&s, "u", None, "root", None, false, &mut || false).unwrap();
         // the repr carries "[", which is a wildcard pass-through: no suffix
         assert!(argv.contains(&"['en']".to_string()));
 
         // empty list is falsy: the default pattern returns
         config::set(&mut s, "subtitle_langs", Value::Arr(vec![]));
-        let argv = build_sub_args(&s, "u", None, "root", None, &mut || false).unwrap();
+        let argv = build_sub_args(&s, "u", None, "root", None, false, &mut || false).unwrap();
         assert!(argv.contains(&"(?-i:en(?:-[A-Z]{2})?)$".to_string()));
+    }
+
+    /// The summary pass carries the info-field flag by mode, not by the
+    /// stored setting; the plain subtitle pass never does.
+    #[test]
+    fn sub_args_flag_the_summary_info_field() {
+        let base = settings(&[]);
+        let argv = build_sub_args(&base, "u", None, "root", None, true, &mut || false).unwrap();
+        assert_eq!(
+            argv.iter().filter(|a| *a == "--write-description").count(),
+            1
+        );
+        let at = argv
+            .iter()
+            .position(|a| a == "--write-description")
+            .unwrap();
+        assert_eq!(argv[at + 1], "--newline");
+        assert_eq!(argv[argv.len() - 1], "u");
+        let argv = build_sub_args(&base, "u", None, "root", None, false, &mut || false).unwrap();
+        assert!(!argv.contains(&"--write-description".to_string()));
     }
 }

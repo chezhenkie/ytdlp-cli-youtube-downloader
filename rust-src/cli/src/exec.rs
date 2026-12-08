@@ -701,6 +701,7 @@ fn retry_offered_tracks(
     url: &str,
     binary: &str,
     ffdir: Option<&str>,
+    description: bool,
     ctx: &mut DownloadCtx<'_>,
     st: &mut Stage,
     label: &str,
@@ -741,7 +742,15 @@ fn retry_offered_tracks(
         config::set(&mut s2, "subtitle_langs", Value::Str(code));
         let which = &mut *ctx.which;
         let mut has_node = || which("node").is_some();
-        let opts = match args::build_sub_args(&s2, url, ffdir, ctx.root, ctx.auto, &mut has_node) {
+        let opts = match args::build_sub_args(
+            &s2,
+            url,
+            ffdir,
+            ctx.root,
+            ctx.auto,
+            description,
+            &mut has_node,
+        ) {
             Ok(opts) => opts,
             Err(shape) => return FallbackEnd::Abort(shape),
         };
@@ -926,15 +935,21 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
         st2.start();
         let which = &mut *ctx.which;
         let mut has_node = || which("node").is_some();
-        let sub_opts =
-            match args::build_sub_args(s, url, ffdir.as_deref(), ctx.root, ctx.auto, &mut has_node)
-            {
-                Ok(opts) => opts,
-                Err(shape) => {
-                    st2.done(None);
-                    return shape_abort(shape);
-                }
-            };
+        let sub_opts = match args::build_sub_args(
+            s,
+            url,
+            ffdir.as_deref(),
+            ctx.root,
+            ctx.auto,
+            false,
+            &mut has_node,
+        ) {
+            Ok(opts) => opts,
+            Err(shape) => {
+                st2.done(None);
+                return shape_abort(shape);
+            }
+        };
         let sub_started = now_secs();
         let sub_before = srtstripper::subs_snapshot(&outdir);
         let (mut rc2, stopped2, mut err2, mut codes) =
@@ -955,6 +970,7 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
                 url,
                 &binary,
                 ffdir.as_deref(),
+                false,
                 ctx,
                 &mut st2,
                 "",
@@ -1144,14 +1160,21 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     st.start();
     let which = &mut *ctx.which;
     let mut has_node = || which("node").is_some();
-    let sub_opts =
-        match args::build_sub_args(s, url, ffdir.as_deref(), ctx.root, ctx.auto, &mut has_node) {
-            Ok(opts) => opts,
-            Err(shape) => {
-                st.done(None);
-                return shape_abort(shape);
-            }
-        };
+    let sub_opts = match args::build_sub_args(
+        s,
+        url,
+        ffdir.as_deref(),
+        ctx.root,
+        ctx.auto,
+        true,
+        &mut has_node,
+    ) {
+        Ok(opts) => opts,
+        Err(shape) => {
+            st.done(None);
+            return shape_abort(shape);
+        }
+    };
     let sub_started = now_secs();
     let sub_before = srtstripper::subs_snapshot(&outdir);
     let (mut rc, stopped, err, codes) =
@@ -1172,6 +1195,7 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
             url,
             &binary,
             ffdir.as_deref(),
+            true,
             ctx,
             &mut st,
             "summary - ",
@@ -1199,6 +1223,10 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
             }
         }
     }
+    // FR-22: the info field rides every summary pass - the description
+    // carries the context and links the text is meant to explain - and
+    // lands as `.txt` beside the text whatever the stored setting says.
+    let mut info_saved = rename_descriptions(&outdir) > 0;
     let mut text_saved = false;
     if rc == 0 {
         if paths.is_empty() {
@@ -1232,6 +1260,15 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
             &ctx.sink,
             &format!("{} summary - text ready", c(ctx.use_color, A_AMBER, "...")),
         );
+        if info_saved {
+            print_out(
+                &ctx.sink,
+                &format!(
+                    "{} summary - info field saved",
+                    c(ctx.use_color, A_AMBER, "...")
+                ),
+            );
+        }
         drop_temp_dir_force(s, ctx.auto, ctx.root);
         return 0;
     }
@@ -1248,6 +1285,7 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     let mut audio = s.clone();
     config::set(&mut audio, "run_mode", Value::Str("audio only".to_string()));
     config::set(&mut audio, "playlist", Value::Bool(false));
+    config::set(&mut audio, "info_field", Value::Bool(true));
     let which = &mut *ctx.which;
     let mut has_node = || which("node").is_some();
     let opts = match args::build_args(
@@ -1284,6 +1322,16 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     }
     st.done(Some("summary - sound saved"));
     report_saved(ctx, &outdir, started);
+    info_saved |= rename_descriptions(&outdir) > 0;
+    if info_saved {
+        print_out(
+            &ctx.sink,
+            &format!(
+                "{} summary - info field saved",
+                c(ctx.use_color, A_AMBER, "...")
+            ),
+        );
+    }
     drop_temp_dir_force(s, ctx.auto, ctx.root);
     0
 }
@@ -2145,6 +2193,7 @@ mod tests {
         let lines = Arc::clone(&world.lines);
         let sub = resolve::py_path_join(&outdir, "video.en.srt");
         let arg_sub = sub.clone();
+        let outdir2 = outdir.clone();
         let calls: SpawnCalls = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&calls);
         let mut rt = RunRt {
@@ -2160,6 +2209,13 @@ mod tests {
                         0,
                     )
                 } else {
+                    if args.iter().any(|a| a == "--write-description") {
+                        std::fs::write(
+                            resolve::py_path_join(&outdir2, "video.description"),
+                            "links and context\n",
+                        )
+                        .unwrap();
+                    }
                     std::fs::write(&arg_sub, b"1\n").unwrap();
                     (String::new(), 0)
                 };
@@ -2195,7 +2251,22 @@ mod tests {
         assert_eq!(calls[1].1, vec![sub.clone()], "text mode takes no flag");
         let printed = lines.lock().unwrap().join("\n");
         assert!(printed.contains("summary - text ready"), "{printed}");
+        assert!(printed.contains("summary - info field saved"), "{printed}");
         assert!(!printed.contains("sound only"), "{printed}");
+        assert!(
+            calls[0].1.contains(&"--write-description".to_string()),
+            "the summary pass carries the info field: {:?}",
+            calls[0].1
+        );
+        let info = resolve::py_path_join(&outdir, "video.txt");
+        assert_eq!(
+            std::fs::read_to_string(&info).unwrap(),
+            "links and context\n",
+            "the description lands as .txt"
+        );
+        assert!(
+            !std::path::Path::new(&resolve::py_path_join(&outdir, "video.description")).exists()
+        );
     }
 
     /// FR-22: a failed subtitle pass falls back to one sound-only run:
@@ -2216,6 +2287,7 @@ mod tests {
         let calls: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&calls);
         let written = media.clone();
+        let outdir2 = outdir.clone();
         let mut rt = RunRt {
             spawn: Box::new(move |_binary: &str, args: &[String]| {
                 let mut seen = seen.lock().unwrap();
@@ -2230,6 +2302,13 @@ mod tests {
                         1,
                     )
                 } else {
+                    if has("--write-description") {
+                        std::fs::write(
+                            resolve::py_path_join(&outdir2, "video.description"),
+                            "links and context\n",
+                        )
+                        .unwrap();
+                    }
                     std::fs::write(&written, b"audio").unwrap();
                     (String::new(), Vec::new(), 0)
                 };
@@ -2280,5 +2359,14 @@ mod tests {
         );
         assert!(printed.contains("summary - sound saved"), "{printed}");
         assert!(printed.contains("video.mp3"), "{printed}");
+        assert!(printed.contains("summary - info field saved"), "{printed}");
+        assert!(
+            sound.contains(&"--write-description".to_string()),
+            "the sound fallback carries the info field: {sound:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(resolve::py_path_join(&outdir, "video.txt")).unwrap(),
+            "links and context\n"
+        );
     }
 }

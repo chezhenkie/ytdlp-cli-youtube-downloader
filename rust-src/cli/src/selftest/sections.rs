@@ -367,7 +367,7 @@ pub(super) fn sub_argv_of(
     auto: Option<&str>,
 ) -> Vec<String> {
     let mut has_node = || false;
-    match args::build_sub_args(s, url, ffdir, root, auto, &mut has_node) {
+    match args::build_sub_args(s, url, ffdir, root, auto, false, &mut has_node) {
         Ok(argv) => argv,
         Err(kind) => {
             c.check("build_sub_args shape error", false, &format!("{kind:?}"));

@@ -47,6 +47,8 @@ const VERSION_LINE: &str = "2026.08.19";
 const DEFAULT_NAME: &str = "video.mp4";
 const DEFAULT_SIZE: u64 = 32768;
 const DEFAULT_SLEEP_SECS: u64 = 60;
+const SRT_FIXTURE: &str =
+    "1\n00:00:00,000 --> 00:00:01,000\nalpha\n\n2\n00:00:01,000 --> 00:00:02,000\nbeta\n";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -116,6 +118,16 @@ fn main() -> ExitCode {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| name.clone());
 
+    // --write-description: the info field lands beside the media, exactly
+    // where yt-dlp writes it; the wrapper renames it to .txt
+    if args.iter().any(|a| a == "--write-description") {
+        let _ = fs::create_dir_all(&outdir);
+        let _ = fs::write(
+            outdir.join(format!("{base}.description")),
+            "fake description\nhttps://example.invalid/links\n",
+        );
+    }
+
     // the wrapper runs yt-dlp twice (video pass, then a subtitle pass
     // with --skip-download); the sub mode script is separate
     let sub_mode = env::var("FAKE_YTDLP_SUB_MODE").unwrap_or_else(|_| "sub-ok".to_string());
@@ -163,7 +175,8 @@ fn main() -> ExitCode {
                 let sub = outdir.join(format!("{base}.{code}.vtt"));
                 println!("Writing video subtitles to: {}", sub.display());
                 flush_stdout();
-                write_file(&outdir.join(format!("{base}.{code}.srt")), 128);
+                let _ = fs::create_dir_all(&outdir);
+                let _ = fs::write(outdir.join(format!("{base}.{code}.srt")), SRT_FIXTURE);
             }
             ExitCode::SUCCESS
         }
