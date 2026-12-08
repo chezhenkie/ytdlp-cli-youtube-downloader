@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.13.1
+
+### Fixes
+
+#### All platforms
+
+* The updater's release page line fits the window. The full URL ran to 76 columns and left the box; the line now prints `github.com/chezhenkie/ytdlp-cli-youtube-downloader/releases` without the scheme, 68 columns with its indent, and a browser opens it as https.
+
 ## 2.13.0
 
 ### Changes
