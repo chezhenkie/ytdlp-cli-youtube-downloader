@@ -40,7 +40,7 @@ bd2865046c948116d0531d6642dd0aedaf06d6d1873a5166e6c5226880320b8e  ytsumrizer-v2.
 771ed2568fe04e57f44f70a18d363431119ec47c1784afbdda59f95b2e005ad5  ytsumrizer-v2.15.0-windows.zip
 ```
 
-No release publishes a bare cli image: the updater lifts the cli out of the platform bundle instead.
+No release since v2.1.1 publishes a bare cli image: the updater lifts the cli out of the platform bundle instead.
 
 ## Verified
 
