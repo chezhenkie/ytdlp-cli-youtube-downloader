@@ -1094,6 +1094,8 @@ pub struct KeyWatch {
     fd: i32,
     #[cfg(unix)]
     saved: Option<libc::termios>,
+    #[cfg(windows)]
+    active: bool,
 }
 
 impl Default for KeyWatch {
@@ -1103,10 +1105,15 @@ impl Default for KeyWatch {
 }
 
 impl KeyWatch {
+    #[cfg(windows)]
+    fn with_active(active: bool) -> Self {
+        Self { active }
+    }
+
     pub fn new() -> Self {
         #[cfg(windows)]
         {
-            Self {}
+            Self::with_active(stdin_is_tty())
         }
         #[cfg(unix)]
         {
@@ -1124,6 +1131,9 @@ impl KeyWatch {
     pub fn escape_hit(&mut self) -> bool {
         #[cfg(windows)]
         {
+            if !self.active {
+                return false;
+            }
             unsafe {
                 if _kbhit() == 0 {
                     return false;
@@ -1656,6 +1666,15 @@ mod tests {
 
     fn lines(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn key_watch_off_a_tty_is_inert() {
+        let mut watch = KeyWatch::with_active(false);
+        for _ in 0..32 {
+            assert!(!watch.escape_hit());
+        }
     }
 
     /// Python's TextIOWrapper (newline=None) writes os.linesep: CRLF on
