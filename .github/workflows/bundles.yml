@@ -67,14 +67,14 @@ env:
   FFMPEG_LINUX_SHA256: 9eac5b2b5076db5ff853a6fa0dcd6b8de7d0cac8481eadda6c47cd935825f1ee
   FFMPEG_LINUX_ARM64_SHA256: 6e7b1d7d1aa8c35e3fedd78a140aa0968717aeb7386ecfb0ee00773d9f0a4503
   FFMPEG_MACOS_SHA256: e7b9fcd97f95f333512d6e8b8ac24d9dbc08f189f36047695499bd7b57214b22
-  SRTSTRIPPER_URL_BASE: https://github.com/chezhenkie/srt-subtitle-stripper/releases/download/v1.6.4
-  SRTSTRIPPER_WINDOWS_SHA256: 8cd030d4db776e3db1ca16bb286c1eeaecc71dd99c4ddb162331b0d68cb14cbb
-  SRTSTRIPPER_WINDOWS_ARM64_SHA256: 42fdad5259105ded2daa5ccff5c5d13144d939035f30a2e12f3b829e9499c849
-  SRTSTRIPPER_LINUX_SHA256: 85196f96349cdc0ea6c2bb54b8aee9bc5fc2d28d8ad2a51df00453c8cdac2fd1
-  SRTSTRIPPER_LINUX_ARM64_SHA256: 25b2ca6e3e034d6363616e49811a93231124fa7c706c0b1fdecf185eb605a582
-  SRTSTRIPPER_MUSL_SHA256: 0a1a7ae08b4b54fc97da2313fe78b0c02185c4110994e9e45e3d3f60498fef9b
-  SRTSTRIPPER_LINUX_ARM64_MUSL_SHA256: 9218bb785f8270092847d93d0d603a2a0eaff013b42db650cbea5eeb1229148b
-  SRTSTRIPPER_MACOS_SHA256: 4d70f0049be33ca63faf0cad6bc0c2a73ea29ff8bc1fd8f52c3cffea6566913c
+  SRTSTRIPPER_URL_BASE: https://github.com/chezhenkie/srt-subtitle-stripper/releases/download/v1.6.6
+  SRTSTRIPPER_WINDOWS_SHA256: 721929f7502441f145f3989d86eca6077667dee227f1a7890f58ab4e4622dbc6
+  SRTSTRIPPER_WINDOWS_ARM64_SHA256: 71ef115178f49e600ce13a5cb54a7bad4878a5dc8b6b74fb7f5259de0067191b
+  SRTSTRIPPER_LINUX_SHA256: 7cf020eb59ba80a8b433ffa2f7431c78359fb047ad2527d9a33a3ecf3856ccbe
+  SRTSTRIPPER_LINUX_ARM64_SHA256: 8320b0f476bb17188a101d0d9d4ff655a29dad639772e08bb0fbfdf8c8d67064
+  SRTSTRIPPER_MUSL_SHA256: 8e7010cb7a8a9ed1ff62fc8eaf19ccc9046be9e0359b89889151f2669d8b4812
+  SRTSTRIPPER_LINUX_ARM64_MUSL_SHA256: ccca994edaeb31ee381d667d972c68dfe259a3f88359ad592939af28c0af6e17
+  SRTSTRIPPER_MACOS_SHA256: 7d45ac7e02ecefa9647690ec52c3ee61ab36be2c41a32b4813f03af224030781
   GPL2_SHA256: edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6
   GPL3_SHA256: 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
 
@@ -85,6 +85,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.98.0
@@ -195,6 +198,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or "$ffv" -notmatch '^ffmpeg version') { throw "installed ffmpeg failed to run" }
           pwsh -NoProfile -File rust-src/tools/srt_smoke.ps1 -Exe "$tdir/bin/srtstripper.exe"
           if ($LASTEXITCODE -ne 0) { throw "installed srtstripper failed to strip the fixture" }
+          python rust-src/tools/pe_imports.py "$tdir/bin/srtstripper.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
+          if ($LASTEXITCODE -ne 0) { throw "the installed srtstripper imports the dynamic CRT" }
           $pathNow = (Get-Item "HKCU:\Environment").GetValue("Path", $null, "DoNotExpandEnvironmentNames")
           if ((Count-PathEntry $pathNow $tdirN) -ne 1) { Write-Host "HKCU Path after install: $pathNow"; throw "PATH entry count after install: $(Count-PathEntry $pathNow $tdirN)" }
           Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$tdir" -Wait
@@ -240,6 +245,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or "$ff" -notmatch '^ffmpeg version') { throw "bundle ffmpeg failed: $ff" }
           pwsh -NoProfile -File rust-src/tools/srt_smoke.ps1 -Exe "$root/bin/srtstripper.exe"
           if ($LASTEXITCODE -ne 0) { throw "bundle srtstripper failed to strip the fixture" }
+          python rust-src/tools/pe_imports.py "$root/bin/srtstripper.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
+          if ($LASTEXITCODE -ne 0) { throw "the srtstripper imports the dynamic CRT" }
           Write-Host "windows bundle proof passed: _internal files $n, yt-dlp $v, ffmpeg $($ff[0]), srtstripper smoke"
           Remove-Item -Recurse -Force $out
       - uses: actions/upload-artifact@v4
@@ -332,6 +339,8 @@ jobs:
           }
           python rust-src/tools/pe_imports.py "$root/ytsumrizer.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
           if ($LASTEXITCODE -ne 0) { throw "the arm64 cli imports the dynamic CRT" }
+          python rust-src/tools/pe_imports.py "$root/bin/srtstripper.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
+          if ($LASTEXITCODE -ne 0) { throw "the arm64 srtstripper imports the dynamic CRT" }
           $n = (Get-ChildItem "$root/bin/_internal" -Recurse -File).Count
           if ($n -lt 100) { throw "bundle _internal incomplete: $n files" }
           $v = & "$root/bin/yt-dlp.exe" --version

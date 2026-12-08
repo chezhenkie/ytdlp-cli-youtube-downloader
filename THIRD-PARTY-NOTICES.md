@@ -75,20 +75,20 @@ package manager (on Alpine, apk add yt-dlp pulls ffmpeg with it).
    subtitle (menu item 8)
    MIT License, same author as ytsumrizer (chezhenkie).
    https://github.com/chezhenkie/srt-subtitle-stripper
-   Released as v1.6.4; the pinned builds shipped in bin/:
+   Released as v1.6.6; the pinned builds shipped in bin/:
    - Windows (x64): srtstripper-windows-x86_64.exe,
-     sha256 8cd030d4db776e3db1ca16bb286c1eeaecc71dd99c4ddb162331b0d68cb14cbb
+     sha256 721929f7502441f145f3989d86eca6077667dee227f1a7890f58ab4e4622dbc6
    - Windows (arm64): srtstripper-windows-aarch64.exe,
-     sha256 42fdad5259105ded2daa5ccff5c5d13144d939035f30a2e12f3b829e9499c849
+     sha256 71ef115178f49e600ce13a5cb54a7bad4878a5dc8b6b74fb7f5259de0067191b
    - Linux (glibc): srtstripper-linux-x86_64,
-     sha256 85196f96349cdc0ea6c2bb54b8aee9bc5fc2d28d8ad2a51df00453c8cdac2fd1
+     sha256 7cf020eb59ba80a8b433ffa2f7431c78359fb047ad2527d9a33a3ecf3856ccbe
    - Linux (glibc, arm64): srtstripper-linux-aarch64,
-     sha256 25b2ca6e3e034d6363616e49811a93231124fa7c706c0b1fdecf185eb605a582
+     sha256 8320b0f476bb17188a101d0d9d4ff655a29dad639772e08bb0fbfdf8c8d67064
    - Linux (musl, static, x64): srtstripper-linux-x86_64-musl,
-     sha256 0a1a7ae08b4b54fc97da2313fe78b0c02185c4110994e9e45e3d3f60498fef9b
+     sha256 8e7010cb7a8a9ed1ff62fc8eaf19ccc9046be9e0359b89889151f2669d8b4812
    - Linux (musl, static, arm64): srtstripper-linux-aarch64-musl,
-     sha256 9218bb785f8270092847d93d0d603a2a0eaff013b42db650cbea5eeb1229148b
+     sha256 ccca994edaeb31ee381d667d972c68dfe259a3f88359ad592939af28c0af6e17
    - macOS (arm64): srtstripper-macos-arm64,
-     sha256 4d70f0049be33ca63faf0cad6bc0c2a73ea29ff8bc1fd8f52c3cffea6566913c
+     sha256 7d45ac7e02ecefa9647690ec52c3ee61ab36be2c41a32b4813f03af224030781
    The linux-musl bundles ship the musl build; the glibc and macOS builds are
    not present there.

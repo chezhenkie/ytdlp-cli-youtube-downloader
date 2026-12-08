@@ -54,7 +54,7 @@ Every requirement's acceptance criterion is an executable, offline check; the pa
 | FR-23 | the packaged check on the three keys ("s, a and v answer without a link"), plus the crate tests for the row bytes, the one-off modes through the downloader seam, the settings left without a mode, and the tty key rule |
 | FR-24 | the packaged checks "notice names the four direct keys" and "clipboard list splits on commas and zeroes", plus the crate tests for split_urls (commas, lines, standalone 0s, a 0 inside a link), the item 1 mode question, the list order through clipboard_grab and the escape stop |
 | FR-25 | the windows-arm64, linux-arm64 and linux-arm64-musl jobs in bundles.yml (native arm64 builds, the pinned arm64 payloads, the tree count, the payload probes, the packaged selftest 186/0, the musl static link and no bin/yt-dlp), the release_asset crate test (all six cli-bearing bundles, None for other arches) and the packaged check "cli update source is the releases api" |
-| NFR-1 | PE import table free of vcruntime*.dll and msvcp*.dll; asserted on the build output in CI (G1) and repeated on the extracted bundle at release (G10) |
+| NFR-1 | PE import table free of vcruntime*.dll and msvcp*.dll; the cli is asserted on the build output in CI (G1), the srtstripper in its own CI before publishing, and both Windows binaries on the staged bundle at release (bundles.yml) |
 | NFR-4 | rust.yml: fmt, clippy warnings denied, unit tests, musl cross-check, width and printable table pins, cargo audit |
 
 Acceptance criteria for every requirement are the PASS lines of the suite that ships it. Performance is not a target beyond NFR constraints and has no measured number in this spec (no invented factors).
