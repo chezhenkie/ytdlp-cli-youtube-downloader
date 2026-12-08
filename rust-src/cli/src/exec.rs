@@ -545,13 +545,22 @@ pub(crate) struct OfferedTracks {
     pub auto: Vec<String>,
 }
 
+/// Why an offered-track probe or retry stopped early.
+#[derive(Debug)]
+enum StopKind {
+    Escape,
+    Interrupt,
+}
+
 /// One quiet three-field extraction, used only after a subtitle pass
 /// wrote nothing. The escape watch stays live, so a stop during the probe
-/// keeps the FR-11 shape instead of hanging the run.
+/// keeps the FR-11 shape instead of hanging the run; the kind tells the
+/// caller whether the stop was escape (rc 130) or Ctrl+C (rc -1).
+#[derive(Debug)]
 enum OfferProbe {
     Offer(OfferedTracks),
     Missing,
-    Stopped,
+    Stopped(StopKind),
 }
 
 /// A track key yt-dlp can request: a 2-3 letter primary subtag plus
@@ -708,19 +717,23 @@ fn probe_offered_tracks(binary: &str, url: &str, rt: &mut RunRt) -> OfferProbe {
         let _ = std::io::Read::read_to_end(&mut reader, &mut sink);
     });
     let mut watch = (rt.watch)();
-    let finished = loop {
+    let stop = loop {
         if child.poll().is_some() {
-            break true;
+            break None;
         }
-        if watch.escape_hit() || (rt.interrupted)() {
+        if watch.escape_hit() {
             (rt.kill)(&mut *child);
-            break false;
+            break Some(StopKind::Escape);
+        }
+        if (rt.interrupted)() {
+            (rt.kill)(&mut *child);
+            break Some(StopKind::Interrupt);
         }
         (rt.sleep_frame)();
     };
     drop(watch);
-    if !finished {
-        return OfferProbe::Stopped;
+    if let Some(kind) = stop {
+        return OfferProbe::Stopped(kind);
     }
     let lines = rx
         .recv_timeout(Duration::from_millis(2000))
@@ -739,7 +752,7 @@ fn probe_offered_tracks(binary: &str, url: &str, rt: &mut RunRt) -> OfferProbe {
 
 /// The outcome of the offered-track retry walk.
 enum FallbackEnd {
-    Stopped,
+    Stopped(StopKind),
     Abort(ShapeKind),
     Done {
         rc: i64,
@@ -773,7 +786,7 @@ fn retry_offered_tracks(
 ) -> FallbackEnd {
     let (mut rc, mut err, mut codes, mut files) = (rc_in, err_in, codes_in, 0usize);
     let offer = match probe_offered_tracks(binary, url, rt) {
-        OfferProbe::Stopped => return FallbackEnd::Stopped,
+        OfferProbe::Stopped(kind) => return FallbackEnd::Stopped(kind),
         OfferProbe::Missing => {
             return FallbackEnd::Done {
                 rc,
@@ -814,7 +827,10 @@ fn retry_offered_tracks(
         };
         let (rc2, stopped, err2, codes2) = run_download(binary, &opts, Some(st), ctx.use_color, rt);
         if stopped {
-            return FallbackEnd::Stopped;
+            return FallbackEnd::Stopped(StopKind::Escape);
+        }
+        if (rt.interrupted)() {
+            return FallbackEnd::Stopped(StopKind::Interrupt);
         }
         rc = rc2;
         err = err2;
@@ -1040,10 +1056,18 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
                 codes,
                 rt,
             ) {
-                FallbackEnd::Stopped => {
+                FallbackEnd::Stopped(kind) => {
                     let tail = stop_cleanup(s, ctx.auto, ctx.root, sub_started);
-                    st2.done(Some(&format!("subtitles - stopped by escape{tail}")));
-                    return 130;
+                    match kind {
+                        StopKind::Escape => {
+                            st2.done(Some(&format!("subtitles - stopped by escape{tail}")));
+                            return 130;
+                        }
+                        StopKind::Interrupt => {
+                            st2.done(Some(&format!("subtitles - cancelled{tail}")));
+                            return -1;
+                        }
+                    }
                 }
                 FallbackEnd::Abort(shape) => {
                     st2.done(None);
@@ -1302,10 +1326,18 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
             codes,
             rt,
         ) {
-            FallbackEnd::Stopped => {
+            FallbackEnd::Stopped(kind) => {
                 let tail = stop_cleanup(s, ctx.auto, ctx.root, sub_started);
-                st.done(Some(&format!("summary - stopped by escape{tail}")));
-                return 130;
+                match kind {
+                    StopKind::Escape => {
+                        st.done(Some(&format!("summary - stopped by escape{tail}")));
+                        return 130;
+                    }
+                    StopKind::Interrupt => {
+                        st.done(Some(&format!("summary - cancelled{tail}")));
+                        return -1;
+                    }
+                }
             }
             FallbackEnd::Abort(shape) => {
                 st.done(None);
@@ -1868,6 +1900,49 @@ mod tests {
         fn escape_hit(&mut self) -> bool {
             self.hits.pop_front().unwrap_or(false)
         }
+    }
+
+    /// A runtime whose offered-track probe never finishes on its own, so
+    /// the escape or interrupt branch ends it.
+    fn probe_rt(escape: bool, interrupted: bool) -> RunRt {
+        RunRt {
+            spawn: Box::new(|_binary, _opts| {
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(Vec::new())),
+                    stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![None].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(move || {
+                Box::new(ScriptedWatch {
+                    hits: if escape {
+                        vec![true].into()
+                    } else {
+                        std::collections::VecDeque::new()
+                    },
+                }) as Box<dyn EscapeWatch>
+            }),
+            kill: Box::new(|_child| {}),
+            interrupted: Box::new(move || interrupted),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        }
+    }
+
+    #[test]
+    fn offered_probe_reports_escape_and_cancel_separately() {
+        let mut escape = probe_rt(true, false);
+        assert!(matches!(
+            probe_offered_tracks("yt-dlp", "u", &mut escape),
+            OfferProbe::Stopped(StopKind::Escape)
+        ));
+        let mut cancel = probe_rt(false, true);
+        assert!(matches!(
+            probe_offered_tracks("yt-dlp", "u", &mut cancel),
+            OfferProbe::Stopped(StopKind::Interrupt)
+        ));
     }
 
     type KillFlag = std::rc::Rc<std::cell::Cell<i64>>;
