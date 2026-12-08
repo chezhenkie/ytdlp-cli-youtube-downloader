@@ -6,7 +6,7 @@
 
 #### All platforms
 
-* The app is ytsumrizer. The binary, release bundles, install folders, downloads folder and repository carry the new name; download behavior is unchanged.
+* The app is ytsumrizer. The binary, release bundles, install folders, downloads folder and repository carry the new name; download behavior is unchanged. An existing install takes the next release from the release page once, because the old updater asks for the old asset names.
 
 ## 2.14.1
 
