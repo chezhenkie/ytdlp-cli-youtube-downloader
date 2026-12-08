@@ -116,8 +116,9 @@ fn read_all(reader: &mut (dyn BufRead + Send)) -> String {
 }
 
 /// One srtstripper run over one file through the spawn seam. Ok carries
-/// the output path (empty when the tool printed no PASS line); Err
-/// carries "srtstripper failed (rc=N): <first output line>".
+/// the output path from the tool's PASS line; a zero exit without a PASS
+/// line is an error, because the run produced no proof of a written file.
+/// Err carries "srtstripper failed (rc=N): <first output line>".
 pub fn run_one(
     binary: &str,
     input: &str,
@@ -154,7 +155,11 @@ pub fn run_one(
             .unwrap_or("no output");
         return Err(format!("srtstripper failed (rc={rc}): {first}"));
     }
-    Ok(pass_line_path(&stdout))
+    let path = pass_line_path(&stdout);
+    if path.is_empty() {
+        return Err("srtstripper failed: no PASS line".to_string());
+    }
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -220,22 +225,29 @@ mod tests {
         let mut spawn = move |_binary: &str, args: &[String]| -> std::io::Result<Spawned> {
             seen2.borrow_mut().push(args.to_vec());
             Ok(Spawned {
-                stdout: Box::new(std::io::Cursor::new(Vec::new())),
+                stdout: Box::new(std::io::Cursor::new(b"PASS: x -> out.txt\n".to_vec())),
                 stderr: Box::new(std::io::Cursor::new(Vec::new())),
                 child: Box::new(OkChild(0)),
             })
         };
         assert_eq!(
             run_one("srtstripper", "x.srt", "timecode", &mut spawn).unwrap(),
-            ""
+            "out.txt"
         );
         let want: Vec<Vec<String>> = vec![vec!["x.srt".to_string(), "--timecode".to_string()]];
         assert_eq!(*seen.borrow(), want);
         assert_eq!(
             run_one("srtstripper", "x.srt", "text", &mut spawn).unwrap(),
-            ""
+            "out.txt"
         );
         assert_eq!(seen.borrow().last().unwrap(), &vec!["x.srt".to_string()]);
+    }
+
+    #[test]
+    fn run_one_rejects_a_silent_success() {
+        let mut spawn = scripted_spawn("", "", 0);
+        let got = run_one("srtstripper", "x.srt", "text", &mut spawn);
+        assert_eq!(got, Err("srtstripper failed: no PASS line".to_string()));
     }
 
     #[test]

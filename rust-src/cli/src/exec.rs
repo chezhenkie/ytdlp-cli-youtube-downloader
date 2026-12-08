@@ -1171,12 +1171,7 @@ fn strip_files(
     for path in paths {
         match srtstripper::run_one(binary, path, mode, &mut rt.spawn) {
             Ok(out_path) => {
-                let shown = if out_path.is_empty() {
-                    path
-                } else {
-                    out_path.as_str()
-                };
-                st.done(Some(&format!("srt timecode stripper - {shown}")));
+                st.done(Some(&format!("srt timecode stripper - {out_path}")));
                 written += 1;
             }
             Err(text) => st.done(Some(&text)),
