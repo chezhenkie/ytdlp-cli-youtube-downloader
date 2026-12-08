@@ -704,6 +704,11 @@ pub fn auto_update_check(s: &mut Obj, force: bool, ctx: &mut UpdateCtx) -> Resul
             return Ok(false);
         }
     }
+    if !force {
+        // the attempt is the day's check, even when the fetch fails; without
+        // this stamp an offline start pays the timeout on every menu start
+        config::set(s, "auto_update_last_check", Value::Int((ctx.now)() as i64));
+    }
     let release = match fetch_cli(
         ctx,
         if force {
@@ -723,9 +728,6 @@ pub fn auto_update_check(s: &mut Obj, force: bool, ctx: &mut UpdateCtx) -> Resul
             return Ok(false);
         }
     };
-    if !force {
-        config::set(s, "auto_update_last_check", Value::Int((ctx.now)() as i64));
-    }
     let Some(newver) = release.version.clone() else {
         if force {
             tty::emit_line(&ctx.sink, "  no version found in the published file");
@@ -1380,6 +1382,12 @@ mod tests {
         config::set(&mut s, "auto_update", Value::Bool(true));
         assert!(!h.check(&mut s, false).unwrap());
         assert_eq!(h.printed(), Vec::<String>::new());
+        assert_eq!(
+            config::get(&s, "auto_update_last_check"),
+            Some(&Value::Int(1_700_000_000))
+        );
+        assert!(!h.check(&mut s, false).unwrap());
+        assert_eq!(h.http.calls().len(), 1, "the failed attempt is throttled");
         // forced: python's line, with the error text
         assert!(!h.check(&mut s, true).unwrap());
         assert_eq!(
