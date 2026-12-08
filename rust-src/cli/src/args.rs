@@ -47,6 +47,12 @@ pub fn clean_url(text: Option<&str>) -> Option<String> {
         break;
     }
     let m = found?;
+    // clipboard text is untrusted: a raw control character ends the url
+    // instead of reaching a painted row or the yt-dlp argv
+    let m = match m.char_indices().find(|(_, c)| c.is_control()) {
+        Some((i, _)) => &m[..i],
+        None => m,
+    };
     Some(
         m.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '"', '\''])
             .to_string(),
@@ -480,6 +486,17 @@ mod tests {
         assert!(split_urls("").is_empty());
         assert!(split_urls("nothing interesting").is_empty());
         assert!(split_urls("0 0").is_empty());
+    }
+
+    #[test]
+    fn clean_url_stops_at_a_control_character() {
+        let text = "https://youtu.be/abc\x1b]52;c;ZXZpbA==\x07";
+        assert_eq!(
+            clean_url(Some(text)).as_deref(),
+            Some("https://youtu.be/abc")
+        );
+        assert!(split_urls(text).iter().all(|u| !u.contains('\x1b')));
+        assert!(!crate::ui::batch_row(1, text, false).contains('\x1b'));
     }
 
     #[test]
