@@ -24,9 +24,9 @@ use crate::tty::{self, Out, ReadOutcome, Reader, SharedSink};
 /// that disagree.
 pub const RELEASES_API: &str =
     "https://api.github.com/repos/chezhenkie/ytdlp-cli-youtube-downloader/releases/latest";
-/// The human-readable release page, the line the notice prints.
-pub const RELEASES_PAGE: &str =
-    "https://github.com/chezhenkie/ytdlp-cli-youtube-downloader/releases";
+/// The human-readable release page, the line the notice prints: the
+/// `https://` prefix is left out so the line stays inside the console.
+pub const RELEASES_PAGE: &str = "github.com/chezhenkie/ytdlp-cli-youtube-downloader/releases";
 
 /// An input that ended the updater the way python's `read_esc` raises:
 /// EOF or Ctrl+C inside an updater prompt. The menu maps it to the same
