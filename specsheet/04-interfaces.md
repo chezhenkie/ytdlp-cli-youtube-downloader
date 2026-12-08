@@ -23,7 +23,7 @@ IF-7 CI and selftest (IF to developers): offline; every push and pull request ru
 
 ## 6. Functionality
 
-Startup journey: enable ANSI/VT where needed (tty.rs), paint the menu box (header "yt-dlp cli v<version>" centered, the FR-22 summary row, the two FR-23 mode rows, the FR-17 quick-paste row, 14 rows, "press escape to exit submenu", rules), the two-line FR-24 notice under the box, print the hint block above the input line - verbatim, grey then divider:
+Startup journey: enable ANSI/VT where needed (tty.rs), paint the menu (header "yt-dlp cli v<version>" centered, the blue FR-24 clipboard line, the FR-22 summary row, the two FR-23 mode rows, the FR-17 quick-paste row, the copied grey rule, 14 rows, "press escape to exit submenu", the bottom rule; the rows carry no side bars), the two-line FR-24 notice under the box, print the hint block above the input line - verbatim, grey then divider:
 
  change download location by choosing menu item: 5
  DL location: <resolved folder>

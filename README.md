@@ -6,13 +6,13 @@ yt-dlp performs the download. This project adds the menu, the defaults, the prog
 
 The cli is a native Rust binary for Windows x64 and arm64, Linux x64 and arm64 on glibc or musl, and macOS arm64. The Windows, glibc and macOS bundles carry everything: the cli, yt-dlp with its Python runtime, ffmpeg and the srt stripper.
 
-![yt-dlp cli menu on Windows](resources/screenshot%20ytdlp-cli.png)
+![yt-dlp cli menu](resources/screenshot%20ytdlp-cli.png)
 
-The four key rows sit above the numbered menu. `s` takes a stripped summary, `a` audio only, `v` video only, `0` video with sound; each one works on the links on the clipboard.
+The four key rows sit above the numbered menu under the light blue clipboard line. `s` takes a stripped summary, `a` audio only, `v` video only, `0` video with sound and subtitles; each one works on the links on the clipboard.
 
 ## Use
 
-The four direct keys work on the clipboard: `0` video with sound, `s` the stripped summary, `a` audio only, `v` video only. The last three leave the stored settings untouched. The summary also saves the video description as a `.txt` beside the text, so its links and context are at hand. While a download runs, the file's title sits above the progress line.
+The four direct keys work on the clipboard: `0` video with sound and subtitles, `s` the stripped summary, `a` audio only, `v` video only. The last three leave the stored settings untouched. The summary also saves the video description as a `.txt` beside the text, so its links and context are at hand. When no subtitle text can be made, the summary asks whether to download the audio only for transcribing; `y` starts it and `n` skips it. While a download runs, the file's title sits above the progress line.
 
 Several links can be taken at once. Commas, standalone `0`s and line breaks separate them, and a `0` inside a link stays part of the link. The keys run the list in order and print `url i of n`; escape stops the current download and the rest of the list.
 

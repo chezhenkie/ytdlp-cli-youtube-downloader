@@ -12,7 +12,7 @@ use crate::pyfs;
 use crate::pytext::{py_repr_str, py_rstrip, py_split_ws, py_strip};
 use crate::resolve::{self, ShapeKind};
 use crate::term::{self, A_AMBER, ascii_safe, c};
-use crate::tty::{self, Out, Reader, SharedSink, Stage};
+use crate::tty::{self, Out, ReadOutcome, Reader, SharedSink, Stage};
 use std::io::BufRead;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -1142,11 +1142,12 @@ fn strip_files(
 
 /// `do_summary` (FR-22): the summary grab behind the `s` key. The
 /// subtitle pass runs first and the fresh files go through the srt
-/// stripper in its text mode, whatever the strip settings say. Only when
-/// that path leaves no text does the sound-only pass run: a single
-/// video, the configured audio format, built from a copy of the settings
-/// so the stored playlist stays untouched. Returns the same rc
-/// shape as do_download; 130 stops the run.
+/// stripper in its text mode, whatever the strip settings say. When that
+/// path leaves no text the run asks whether to download the audio only
+/// for transcribing; on a yes the audio pass runs as a single video in
+/// the configured audio format, built from a copy of the settings so the
+/// stored playlist stays untouched. Returns the same rc shape as
+/// do_download; 130 stops the run.
 pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> i32 {
     let low = url.to_lowercase();
     if !(low.starts_with("http://") || low.starts_with("https://")) {
@@ -1287,15 +1288,44 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
         return 0;
     }
 
-    // fallback: sound only, one video, the configured audio format
-    print_out(
-        &ctx.sink,
-        &c(
-            ctx.use_color,
-            A_AMBER,
-            "  summary - no text, downloading sound only",
-        ),
+    // No text means no summary. The audio-only run is offered, never
+    // started on its own: the user can decline and take the `a` key later.
+    let answer = ctx.reader.read_line(
+        "  no download possible - download audio only for transcribing? y/n: ",
+        None,
+        ctx.out,
     );
+    let wants_audio = match answer {
+        ReadOutcome::Line(text) => {
+            matches!(
+                text.trim().to_lowercase().as_str(),
+                "y" | "yes" | "on" | "1"
+            )
+        }
+        ReadOutcome::Escape => {
+            let tail = stop_cleanup(s, ctx.auto, ctx.root, sub_started);
+            print_out(&ctx.sink, &format!("  summary - stopped by escape{tail}"));
+            return 130;
+        }
+        ReadOutcome::Interrupted => {
+            let tail = stop_cleanup(s, ctx.auto, ctx.root, sub_started);
+            print_out(&ctx.sink, &format!("  summary - cancelled{tail}"));
+            return -1;
+        }
+        ReadOutcome::Eof => false,
+    };
+    if !wants_audio {
+        print_out(
+            &ctx.sink,
+            &c(
+                ctx.use_color,
+                A_AMBER,
+                "  summary - no text, audio download skipped",
+            ),
+        );
+        drop_temp_dir_force(s, ctx.auto, ctx.root);
+        return 1;
+    }
     let mut audio = s.clone();
     config::set(&mut audio, "run_mode", Value::Str("audio only".to_string()));
     config::set(&mut audio, "playlist", Value::Bool(false));
@@ -1354,7 +1384,7 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
 mod tests {
     use super::*;
     use crate::testfake::LinesOut;
-    use crate::tty::{RecordingOut, ScriptedReader};
+    use crate::tty::{RecordingOut, ScriptItem, ScriptedReader};
     use crate::ui::WIDTH;
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
@@ -2299,12 +2329,12 @@ mod tests {
         );
     }
 
-    /// FR-22: a failed subtitle pass falls back to one sound-only run:
-    /// the configured audio format from a copy of the settings, so the
-    /// stored playlist stays as it was.
+    /// FR-22: a summary that leaves no text asks before downloading audio
+    /// only. A yes runs one sound-only pass: the configured audio format
+    /// from a copy of the settings, so the stored playlist stays as it was.
     #[test]
-    fn do_summary_falls_back_to_sound_only() {
-        let mut world = InstallWorld::new("summary-sound", "linux");
+    fn do_summary_asks_before_the_audio_only_pass() {
+        let mut world = InstallWorld::new("summary-ask", "linux");
         let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
         std::fs::create_dir_all(&outdir).unwrap();
         let host = resolve::host_platform();
@@ -2361,6 +2391,7 @@ mod tests {
             interrupt_scope: None,
         };
         let s = config::defaults();
+        world.reader = ScriptedReader::new(vec![ScriptItem::Line("y".to_string())]);
         let sink = world.sink();
         let rc = with_ctx!(&mut world, sink, |ctx| {
             do_summary(&s, "https://x/y", &mut ctx, &mut rt)
@@ -2383,20 +2414,91 @@ mod tests {
         );
         assert_eq!(config::get(&s, "playlist"), Some(&Value::Bool(false)));
         let printed = lines.lock().unwrap().join("\n");
-        assert!(
-            printed.contains("summary - no text, downloading sound only"),
-            "{printed}"
-        );
         assert!(printed.contains("summary - sound saved"), "{printed}");
         assert!(printed.contains("video.mp3"), "{printed}");
         assert!(printed.contains("summary - info field saved"), "{printed}");
+        assert!(!printed.contains("audio download skipped"), "{printed}");
         assert!(
             sound.contains(&"--write-description".to_string()),
-            "the sound fallback carries the info field: {sound:?}"
+            "the audio pass carries the info field: {sound:?}"
         );
         assert_eq!(
             std::fs::read_to_string(resolve::py_path_join(&outdir, "video.txt")).unwrap(),
             "links and context\n"
         );
+    }
+
+    /// FR-22: a no at the prompt ends the summary without an audio run;
+    /// the clipboard `a` key remains the user's own route to the sound.
+    #[test]
+    fn do_summary_skips_the_audio_pass_on_no() {
+        let mut world = InstallWorld::new("summary-no", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        world.probe_answers.push_back(("2026.08.19".to_string(), 0));
+        let lines = Arc::clone(&world.lines);
+        let calls: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let mut rt = RunRt {
+            spawn: Box::new(move |_binary: &str, args: &[String]| {
+                seen.lock().unwrap().push(args.to_vec());
+                let has = |needle: &str| args.iter().any(|a| a == needle);
+                let (stdout, stderr, rc) = if has("--print") {
+                    ("NA\n".to_string(), Vec::new(), 0)
+                } else if has("--write-subs") {
+                    (
+                        String::new(),
+                        b"ERROR: no subtitles for that video\n".to_vec(),
+                        1,
+                    )
+                } else {
+                    (String::new(), Vec::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(stderr)),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        world.reader = ScriptedReader::new(vec![ScriptItem::Line("n".to_string())]);
+        let sink = world.sink();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_summary(&s, "https://x/y", &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 1, "no summary text and no audio run");
+        let calls = calls.lock().unwrap().clone();
+        assert_eq!(
+            calls.len(),
+            2,
+            "subtitle pass and language probe only: {calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|args| args.iter().any(|a| a == "-x")),
+            "no audio download after no: {calls:?}"
+        );
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("summary - no text, audio download skipped"),
+            "{printed}"
+        );
+        assert!(!printed.contains("summary - sound saved"), "{printed}");
+        assert_eq!(config::get(&s, "run_mode"), None);
     }
 }

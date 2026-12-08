@@ -882,15 +882,21 @@ pub(super) fn section_menu(
         &got_strs(&[&auto_state]),
     );
 
-    // FR-22, the one-off mode rows and FR-17: the four key rows sit in
-    // that order above row 1
+    // the clipboard notice, FR-22, the one-off mode rows and FR-17: the
+    // blue line and the four key rows sit in that order above row 1, and
+    // the copied grey rule closes the key block
     let rendered = ui::render_lines("9.9.9", &settings, &outdir, is_windows, false);
     let key_rows = match &rendered {
         Ok(lines) => {
-            lines.get(3) == Some(&ui::summary_row(false))
-                && lines.get(4) == Some(&ui::audio_row(false))
-                && lines.get(5) == Some(&ui::video_row(false))
-                && lines.get(6) == Some(&ui::quick_row(false))
+            lines.get(3) == Some(&ui::clipboard_header(false))
+                && lines.get(4) == Some(&ui::summary_row(false))
+                && lines.get(5) == Some(&ui::audio_row(false))
+                && lines.get(6) == Some(&ui::video_row(false))
+                && lines.get(7) == Some(&ui::quick_row(false))
+                && lines.get(8) == Some(&"-".repeat((WIDTH + 2) as usize))
+                && lines
+                    .get(9)
+                    .is_some_and(|l| l.contains("  1  add multiple youtube urls"))
         }
         Err(_) => false,
     };
@@ -1987,8 +1993,7 @@ pub(super) fn section_audit(
         let wide_row = strip_ansi(&ui::menu_line(1, "x", &wide_value, true, false));
         c.check(
             "menu line keeps box width with a wide value",
-            term::dwidth(&base_row) == term::dwidth(&wide_row)
-                && term::dwidth(&base_row) == WIDTH + 2,
+            term::dwidth(&base_row) == term::dwidth(&wide_row) && term::dwidth(&base_row) == WIDTH,
             &got_strs(&["menu line"]),
         );
     }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.14.0
+
+### Changes
+
+#### All platforms
+
+* The menu key block is barless. The grey side bars are gone from every row, the header title line and the escape line. A light blue centered line, `press for direct download from clipboard:`, opens the block above `s`, and a grey rule copied from the box bottom closes it between `0` and row 1. The `0` row reads `press zero '0' for video and subtitles` and the `a` row `press 'a' for audio only`.
+* The summary asks before it downloads sound. When the subtitle pass leaves no text, `s` asks `no download possible - download audio only for transcribing? y/n:`; `y` runs the audio-only pass, `n` or enter ends with no download. The automatic fallback is gone, and the `a` key remains the direct audio route.
+
+#### Documentation
+
+* The README shows the new menu; the specsheet records the barless rows, the blue clipboard line, the copied grey rule and the summary question.
+
 ## 2.13.1
 
 ### Fixes

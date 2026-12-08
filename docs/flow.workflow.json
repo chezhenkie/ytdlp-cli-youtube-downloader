@@ -84,10 +84,10 @@
         { "path": "rust-src/cli/src/args.rs", "line": 305, "end_line": 384, "label": "build_args: run_mode branches" }
       ]
     },
-    { "id": "r_sum", "lane": "cli", "col": 4, "type": "backend", "label": "do_summary", "sublabel": "text first; sound fallback", "tag": "stored settings kept",
+    { "id": "r_sum", "lane": "cli", "col": 4, "type": "backend", "label": "do_summary", "sublabel": "text first; asks before audio only", "tag": "stored settings kept",
       "sources": [
         { "path": "rust-src/cli/src/exec.rs", "line": 1075, "end_line": 1243, "label": "subtitle pass, walk, strip, sound" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 1184, "end_line": 1242, "label": "sound fallback from a settings copy" }
+        { "path": "rust-src/cli/src/exec.rs", "line": 1184, "end_line": 1242, "label": "audio only after a yes, from a settings copy" }
       ]
     },
     { "id": "r_verdict", "lane": "cli", "col": 5, "type": "backend", "label": "run verdict", "sublabel": "done | failed rc | stopped 130",

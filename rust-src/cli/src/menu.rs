@@ -191,7 +191,7 @@ fn clipboard_grab(
             &c(
                 world.use_color,
                 A_AMBER,
-                "  summary: subtitles to text first, sound only if there are none",
+                "  summary: subtitles to text first",
             ),
         );
     }
@@ -1417,10 +1417,7 @@ mod tests {
         );
         let text = rec.text();
         assert!(text.contains("yt-dlp cli  v2.0.2"), "menu repainted");
-        assert!(
-            text.contains("summary: subtitles to text first, sound only if there are none"),
-            "{text}"
-        );
+        assert!(text.contains("summary: subtitles to text first"), "{text}");
         assert!(reader.prompts.is_empty(), "no extra read");
     }
 

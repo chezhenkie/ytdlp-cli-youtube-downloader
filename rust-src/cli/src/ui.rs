@@ -8,8 +8,7 @@ use crate::args::{KNOWN_LANG_CODES, clean_url, playlist_max_items};
 use crate::config::{self, Obj, Value};
 use crate::resolve::ShapeKind;
 use crate::term::{
-    A_AMBER, A_AMBER_DARK, A_DARKGREY, A_GREY, A_LBLUE, A_RESET, c, cut_to_width, dwidth,
-    tail_to_width,
+    A_AMBER, A_AMBER_DARK, A_DARKGREY, A_GREY, A_LBLUE, c, cut_to_width, dwidth, tail_to_width,
 };
 
 /// The menu box width (WIDTH in the python source; a pinned constant).
@@ -24,9 +23,10 @@ pub fn sel_mark(sel: bool, use_color: bool) -> String {
     }
 }
 
-/// One menu row: side markers, label, value, padded to the box width.
-/// Values are cut or tail-cut by display columns (audit F10), so a CJK or
-/// emoji value cannot break the box.
+/// One menu row: label, value, padded to the box width. Values are cut or
+/// tail-cut by display columns (audit F10), so a CJK or emoji value cannot
+/// break the box. The rows carry no side bars; the horizontal rules frame
+/// the block.
 pub fn menu_line(idx: i64, label: &str, value: &str, grey: bool, use_color: bool) -> String {
     let plain = format!(" {idx:>2}  {label}");
     let left = if grey {
@@ -51,36 +51,30 @@ pub fn menu_line(idx: i64, label: &str, value: &str, grey: bool, use_color: bool
     if pad < 1 {
         pad = 1;
     }
-    let m = c(use_color, A_DARKGREY, "|");
-    format!("{m}{left}{}{value}{m}", " ".repeat(pad as usize))
+    format!("{left}{}{value}", " ".repeat(pad as usize))
 }
 
 /// A fixed key row above the numbered rows: one string, no value column.
 /// The padding math is menu_line's; `color` is the row's amber.
 fn key_row(text: &str, color: &str, use_color: bool) -> String {
-    let m = c(use_color, A_DARKGREY, "|");
     let mut pad = WIDTH - dwidth(text);
     if pad < 1 {
         pad = 1;
     }
-    format!(
-        "{m}{}{}{m}",
-        c(use_color, color, text),
-        " ".repeat(pad as usize)
-    )
+    format!("{}{}", c(use_color, color, text), " ".repeat(pad as usize))
 }
 
 /// The v2.0.2 quick-paste row (FR-17): it takes the place of the blank
 /// top box row and is a little darker than the box amber.
-pub const QUICK_ROW_TEXT: &str = "  0  press zero '0' to paste link and start direct download";
+pub const QUICK_ROW_TEXT: &str = "  0  press zero '0' for video and subtitles";
 
 pub fn quick_row(use_color: bool) -> String {
     key_row(QUICK_ROW_TEXT, A_AMBER_DARK, use_color)
 }
 
 /// The FR-22 summary row: it sits directly above the one-off mode rows in
-/// the same dark amber. One keypress takes the clipboard link, asks for
-/// subtitles first and returns stripped text; sound only is the fallback.
+/// the same dark amber. One keypress takes the clipboard link and asks
+/// for subtitles first; the stripped text is the answer.
 pub const SUMMARY_ROW_TEXT: &str = "  s  press 's' for stripped summary/agent subtitle";
 
 pub fn summary_row(use_color: bool) -> String {
@@ -89,7 +83,7 @@ pub fn summary_row(use_color: bool) -> String {
 
 /// The one-off audio row: it runs the clipboard link as audio only and
 /// leaves the settings alone, so the row sits in the brighter amber.
-pub const AUDIO_ROW_TEXT: &str = "  a  press 'a' to download audio only";
+pub const AUDIO_ROW_TEXT: &str = "  a  press 'a' for audio only";
 
 pub fn audio_row(use_color: bool) -> String {
     key_row(AUDIO_ROW_TEXT, A_AMBER, use_color)
@@ -100,6 +94,22 @@ pub const VIDEO_ROW_TEXT: &str = "  v  press 'v' for video only";
 
 pub fn video_row(use_color: bool) -> String {
     key_row(VIDEO_ROW_TEXT, A_AMBER, use_color)
+}
+
+/// The one notice line above the four key rows: a light blue, centered
+/// sentence that names the clipboard as the source of every direct run.
+pub const CLIPBOARD_HEADER_TEXT: &str = "press for direct download from clipboard:";
+
+pub fn clipboard_header(use_color: bool) -> String {
+    let pad = WIDTH - dwidth(CLIPBOARD_HEADER_TEXT);
+    let left = pad / 2;
+    let right = pad - left;
+    format!(
+        "{}{}{}",
+        " ".repeat(left as usize),
+        c(use_color, A_LBLUE, CLIPBOARD_HEADER_TEXT),
+        " ".repeat(right as usize)
+    )
 }
 
 /// The static notice under the box: the four direct-download keys keep
@@ -351,19 +361,12 @@ pub fn header_lines(version: &str, use_color: bool) -> Vec<String> {
     let left = pad / 2;
     let right = pad - left;
     let div = "-".repeat((WIDTH + 2) as usize);
-    let line = if use_color {
-        format!(
-            "{A_LBLUE}|{A_RESET}{}{A_AMBER}{text}{A_RESET}{}{A_LBLUE}|{A_RESET}",
-            " ".repeat(left as usize),
-            " ".repeat(right as usize)
-        )
-    } else {
-        format!(
-            "|{}{text}{}|",
-            " ".repeat(left as usize),
-            " ".repeat(right as usize)
-        )
-    };
+    let line = format!(
+        "{}{}{}",
+        " ".repeat(left as usize),
+        c(use_color, A_AMBER, &text),
+        " ".repeat(right as usize)
+    );
     vec![
         c(use_color, A_LBLUE, &div),
         line,
@@ -385,10 +388,10 @@ pub fn hint_lines(outdir: &str, use_color: bool) -> Vec<String> {
     ]
 }
 
-/// `render(s)`: header, the FR-22 summary row, the two one-off mode rows,
-/// the FR-17 quick-paste row, the 14 numbered rows, the escape hint, box
-/// bottom, then the blue direct-download notice. Returns the lines; the
-/// caller prints them.
+/// `render(s)`: header, the clipboard notice, the FR-22 summary row, the
+/// two one-off mode rows, the FR-17 quick-paste row, the copied grey rule,
+/// the 14 numbered rows, the escape hint, the box bottom rule and the
+/// static notice. Returns the lines; the caller prints them.
 pub fn render_lines(
     version: &str,
     s: &Obj,
@@ -397,13 +400,15 @@ pub fn render_lines(
     use_color: bool,
 ) -> Result<Vec<String>, ShapeKind> {
     let mut lines = header_lines(version, use_color);
-    let m = c(use_color, A_DARKGREY, "|");
+    lines.push(clipboard_header(use_color));
     // FR-22, the one-off modes and FR-17: the key rows take the blank top
     // row's place
     lines.push(summary_row(use_color));
     lines.push(audio_row(use_color));
     lines.push(video_row(use_color));
     lines.push(quick_row(use_color));
+    // the key block closes with the same grey rule as the box bottom
+    lines.push(c(use_color, A_DARKGREY, &"-".repeat((WIDTH + 2) as usize)));
     for row in menu_items(s, outdir, is_windows)? {
         lines.push(menu_line(
             row.idx, &row.label, &row.value, row.grey, use_color,
@@ -414,7 +419,7 @@ pub fn render_lines(
     let left = pad / 2;
     let right = pad - left;
     lines.push(format!(
-        "{m}{}{}{}{m}",
+        "{}{}{}",
         " ".repeat(left as usize),
         c(use_color, A_LBLUE, desc),
         " ".repeat(right as usize)
@@ -445,34 +450,30 @@ mod tests {
         out
     }
 
-    /// Full strings recorded from the reference with USE_COLOR forced
-    /// (scratch probe, 2026-10-14).
+    /// Full strings for the barless rows, colored and plain.
     #[test]
-    fn menu_line_matches_the_reference_strings() {
+    fn menu_line_matches_the_pins() {
         assert_eq!(
             menu_line(1, "x", "plain", true, true),
-            format!(
-                "\x1b[38;5;244m|\x1b[0m\x1b[38;5;250m  1  x\x1b[0m{}plain\x1b[38;5;244m|\x1b[0m",
-                " ".repeat(53)
-            )
+            format!("\x1b[38;5;250m  1  x\x1b[0m{}plain", " ".repeat(53))
         );
         assert_eq!(
             menu_line(1, "x", "plain", true, false),
-            format!("|  1  x{}plain|", " ".repeat(53))
+            format!("  1  x{}plain", " ".repeat(53))
         );
         // plain = "  5  output folder" is 18 columns, the value 13; the
         // pad is 64 - 18 - 13 = 33.
         assert_eq!(
             menu_line(5, "output folder", "...\\Downloads", true, true),
             format!(
-                "\x1b[38;5;244m|\x1b[0m\x1b[38;5;250m  5  output folder\x1b[0m{}...\\Downloads\x1b[38;5;244m|\x1b[0m",
+                "\x1b[38;5;250m  5  output folder\x1b[0m{}...\\Downloads",
                 " ".repeat(33)
             )
         );
     }
 
     /// F10: a wide value stays inside the box; the stripped row is
-    /// exactly WIDTH + 2 columns in every case.
+    /// exactly WIDTH columns in every case.
     #[test]
     fn menu_line_keeps_the_box_width_with_wide_values() {
         let wide = "\u{4e00}";
@@ -482,10 +483,11 @@ mod tests {
             menu_line(1, "x", "plain", false, false),
             menu_line(13, "quit", "", true, false),
         ] {
-            assert_eq!(dwidth(&strip_ansi(&row)), WIDTH + 2, "row: {row:?}");
+            assert_eq!(dwidth(&strip_ansi(&row)), WIDTH, "row: {row:?}");
         }
         let row = menu_line(1, "x", &wide.repeat(100), true, false);
         assert!(row.contains("..."), "tail-cut keeps the ellipsis: {row}");
+        assert!(!row.contains('|'), "no side bars: {row:?}");
     }
 
     #[test]
@@ -547,24 +549,25 @@ mod tests {
         assert_eq!(pick_row("best", "mkv", 10, false), "    [ ] 10  best");
     }
 
-    /// FR-17 pins (v2.0.2): the quick-paste row's exact bytes in both
-    /// color modes and its box width (WIDTH + 2 columns stripped).
+    /// FR-17 pins: the quick-paste row's exact bytes in both color modes
+    /// and its box width (WIDTH columns stripped).
     #[test]
     fn quick_row_matches_the_pins() {
         assert_eq!(
             quick_row(false),
-            format!("|{QUICK_ROW_TEXT}{}|", " ".repeat(5))
+            format!("{QUICK_ROW_TEXT}{}", " ".repeat(21))
         );
         assert_eq!(
             quick_row(true),
-            format!(
-                "\x1b[38;5;244m|\x1b[0m\x1b[38;5;208m{QUICK_ROW_TEXT}\x1b[0m{}\x1b[38;5;244m|\x1b[0m",
-                " ".repeat(5)
-            )
+            format!("\x1b[38;5;208m{QUICK_ROW_TEXT}\x1b[0m{}", " ".repeat(21))
         );
         for row in [quick_row(false), quick_row(true)] {
-            assert_eq!(dwidth(&strip_ansi(&row)), WIDTH + 2, "row: {row:?}");
+            assert_eq!(dwidth(&strip_ansi(&row)), WIDTH, "row: {row:?}");
         }
+        assert_eq!(
+            QUICK_ROW_TEXT, "  0  press zero '0' for video and subtitles",
+            "the row names the full mode"
+        );
     }
 
     /// FR-22: the summary row uses the same dark amber and the same box
@@ -573,46 +576,37 @@ mod tests {
     fn summary_row_matches_the_pins() {
         assert_eq!(
             summary_row(false),
-            format!("|{SUMMARY_ROW_TEXT}{}|", " ".repeat(14))
+            format!("{SUMMARY_ROW_TEXT}{}", " ".repeat(14))
         );
         assert_eq!(
             summary_row(true),
-            format!(
-                "\x1b[38;5;244m|\x1b[0m\x1b[38;5;208m{SUMMARY_ROW_TEXT}\x1b[0m{}\x1b[38;5;244m|\x1b[0m",
-                " ".repeat(14)
-            )
+            format!("\x1b[38;5;208m{SUMMARY_ROW_TEXT}\x1b[0m{}", " ".repeat(14))
         );
         for row in [summary_row(false), summary_row(true)] {
-            assert_eq!(dwidth(&strip_ansi(&row)), WIDTH + 2, "row: {row:?}");
+            assert_eq!(dwidth(&strip_ansi(&row)), WIDTH, "row: {row:?}");
         }
         assert!(SUMMARY_ROW_TEXT.starts_with("  s  press 's'"));
     }
 
-    /// The one-off mode rows: box width, and the brighter box amber that
-    /// sets them apart from the summary and quick-paste rows.
+    /// The one-off mode rows: box width, the brighter box amber that sets
+    /// them apart, and the shortened audio copy.
     #[test]
     fn audio_and_video_rows_match_the_pins() {
         assert_eq!(
             audio_row(false),
-            format!("|{AUDIO_ROW_TEXT}{}|", " ".repeat(27))
+            format!("{AUDIO_ROW_TEXT}{}", " ".repeat(35))
         );
         assert_eq!(
             audio_row(true),
-            format!(
-                "\x1b[38;5;244m|\x1b[0m\x1b[38;5;214m{AUDIO_ROW_TEXT}\x1b[0m{}\x1b[38;5;244m|\x1b[0m",
-                " ".repeat(27)
-            )
+            format!("\x1b[38;5;214m{AUDIO_ROW_TEXT}\x1b[0m{}", " ".repeat(35))
         );
         assert_eq!(
             video_row(false),
-            format!("|{VIDEO_ROW_TEXT}{}|", " ".repeat(35))
+            format!("{VIDEO_ROW_TEXT}{}", " ".repeat(35))
         );
         assert_eq!(
             video_row(true),
-            format!(
-                "\x1b[38;5;244m|\x1b[0m\x1b[38;5;214m{VIDEO_ROW_TEXT}\x1b[0m{}\x1b[38;5;244m|\x1b[0m",
-                " ".repeat(35)
-            )
+            format!("\x1b[38;5;214m{VIDEO_ROW_TEXT}\x1b[0m{}", " ".repeat(35))
         );
         for row in [
             audio_row(false),
@@ -620,13 +614,43 @@ mod tests {
             video_row(false),
             video_row(true),
         ] {
-            assert_eq!(dwidth(&strip_ansi(&row)), WIDTH + 2, "row: {row:?}");
+            assert_eq!(dwidth(&strip_ansi(&row)), WIDTH, "row: {row:?}");
         }
+        assert_eq!(AUDIO_ROW_TEXT, "  a  press 'a' for audio only");
     }
 
-    /// The static notice: two lines, the four keys in their row colours,
-    /// the rest light blue, the clipboard clause on its own line. Both
-    /// lines stay inside the box width, or a terminal wraps the sentence.
+    /// The clipboard notice: one light blue, centered line above the key
+    /// rows, exactly the box width so the frame stays even.
+    #[test]
+    fn clipboard_header_matches_the_pins() {
+        assert_eq!(
+            clipboard_header(false),
+            format!(
+                "{}{}{}",
+                " ".repeat(11),
+                CLIPBOARD_HEADER_TEXT,
+                " ".repeat(12)
+            )
+        );
+        assert_eq!(
+            clipboard_header(true),
+            format!(
+                "{}\x1b[38;5;117m{CLIPBOARD_HEADER_TEXT}\x1b[0m{}",
+                " ".repeat(11),
+                " ".repeat(12)
+            )
+        );
+        for line in [clipboard_header(false), clipboard_header(true)] {
+            assert_eq!(dwidth(&strip_ansi(&line)), WIDTH, "line: {line:?}");
+        }
+        assert_eq!(
+            CLIPBOARD_HEADER_TEXT,
+            "press for direct download from clipboard:"
+        );
+    }
+
+    /// The static notice under the box stays as it was: two lines, the
+    /// four keys in their row colours and the clipboard clause.
     #[test]
     fn direct_notice_matches_the_pins() {
         assert_eq!(
@@ -649,36 +673,50 @@ mod tests {
             colored[1],
             "\x1b[38;5;117m  from the clipboard, separated by commas or zeroes.\x1b[0m"
         );
-        assert!(strip_ansi(&colored[0]).ends_with("several urls"));
     }
 
-    /// FR-22, the one-off modes and FR-17: the key rows sit directly after
-    /// the 3 header lines, in that order, before row 1.
+    /// The key rows sit directly after the 3 header lines, with the
+    /// clipboard notice on top; the copied grey rule closes the key block
+    /// above row 1 and the box bottom rule stays before the static notice.
     #[test]
     fn render_paints_the_key_rows_in_the_blank_rows_place() {
         let s = config::defaults();
         for use_color in [false, true] {
             let lines = render_lines("2.0.2", &s, "/x/Downloads", false, use_color).unwrap();
-            assert_eq!(lines[3], summary_row(use_color));
-            assert_eq!(lines[4], audio_row(use_color));
-            assert_eq!(lines[5], video_row(use_color));
-            assert_eq!(lines[6], quick_row(use_color));
+            assert_eq!(lines[3], clipboard_header(use_color));
+            assert_eq!(lines[4], summary_row(use_color));
+            assert_eq!(lines[5], audio_row(use_color));
+            assert_eq!(lines[6], video_row(use_color));
+            assert_eq!(lines[7], quick_row(use_color));
+            let rule = c(use_color, A_DARKGREY, &"-".repeat((WIDTH + 2) as usize));
+            assert_eq!(lines[8], rule, "the copied rule closes the key block");
             assert!(
-                lines[7].contains("  1  add multiple youtube urls"),
+                lines[9].contains("  1  add multiple youtube urls"),
                 "{:?}",
-                lines[7]
+                lines[9]
             );
             assert_eq!(
                 lines.len(),
-                25,
-                "header 3 + four key rows + 14 rows + hint + rule + notice 2"
+                27,
+                "header 3 + notice + four key rows + rule + 14 rows + hint + rule + notice 2"
             );
-            assert_eq!(&lines[23..], &direct_notice_lines(use_color)[..]);
-            let blank = format!("|{}|", " ".repeat(WIDTH as usize));
-            assert!(
-                !lines.iter().any(|l| strip_ansi(l) == blank),
-                "the blank top row is gone"
+            assert_eq!(
+                strip_ansi(&lines[23]).trim(),
+                "press escape to exit submenu"
             );
+            assert_eq!(lines[24], rule, "the box bottom rule stays");
+            assert_eq!(&lines[25..], &direct_notice_lines(use_color)[..]);
+            assert_eq!(
+                lines
+                    .iter()
+                    .filter(|l| strip_ansi(l) == "-".repeat((WIDTH + 2) as usize))
+                    .count(),
+                4,
+                "two header rules, the copied rule and the bottom rule"
+            );
+            for line in &lines {
+                assert!(!strip_ansi(line).contains('|'), "no side bars: {line:?}");
+            }
         }
     }
 
