@@ -23,7 +23,9 @@ use std::io::{IsTerminal, Read, Write};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::term::{DOTS, FRAME_SECS, Spinner, flat_frames, flat_freeze, plain_cells, render_cells};
+use crate::term::{
+    A_GREY, DOTS, FRAME_SECS, Spinner, c, flat_frames, flat_freeze, plain_cells, render_cells,
+};
 
 /// Locking that ignores poisoning: a panicking writer must not take the
 /// whole menu down (python has no equivalent state).
@@ -1295,6 +1297,9 @@ fn floor_percent(text: &str, floor: u32) -> String {
 
 struct StageState {
     live: Option<String>,
+    /// The media name the pump read from yt-dlp; printed once above the
+    /// moving line.
+    title: Option<String>,
     stop: bool,
 }
 
@@ -1335,6 +1340,7 @@ impl Stage {
             use_color,
             state: Arc::new(Mutex::new(StageState {
                 live: None,
+                title: None,
                 stop: false,
             })),
             signal: Arc::new(Condvar::new()),
@@ -1428,6 +1434,8 @@ impl Stage {
     pub fn live_handle(&self) -> StageLive {
         StageLive {
             state: Arc::clone(&self.state),
+            sink: Arc::clone(&self.sink),
+            use_color: self.use_color,
         }
     }
 
@@ -1435,6 +1443,12 @@ impl Stage {
     /// after the pump threads joined).
     pub fn live(&self) -> Option<String> {
         lock(&self.state).live.clone()
+    }
+
+    /// The last media name published to the stage (tests read it back
+    /// after the pump threads joined).
+    pub fn title(&self) -> Option<String> {
+        lock(&self.state).title.clone()
     }
 
     pub fn done(&mut self, text: Option<&str>) {
@@ -1483,6 +1497,8 @@ impl Stage {
 /// (the download pump threads).
 pub struct StageLive {
     state: Arc<Mutex<StageState>>,
+    sink: SharedSink,
+    use_color: bool,
 }
 
 impl StageLive {
@@ -1490,6 +1506,27 @@ impl StageLive {
     /// wake the animator.
     pub fn set(&self, text: Option<String>) {
         lock(&self.state).live = text;
+    }
+
+    /// The media name yt-dlp resolved for the file it fetches. The line
+    /// prints above the moving stage line: the progress line is cleared
+    /// and the title written in its place, then the animator's next frame
+    /// repaints under it. A repeated name (the second stream of a merge,
+    /// or the same title again) prints nothing.
+    pub fn set_title(&self, title: &str) {
+        {
+            let mut state = lock(&self.state);
+            if state.stop || state.title.as_deref() == Some(title) {
+                return;
+            }
+            state.title = Some(title.to_string());
+        }
+        let mut out = lock(&self.sink);
+        if self.use_color {
+            out.write("\r\x1b[K");
+        }
+        out.write(&format!("  {}\n", c(self.use_color, A_GREY, title)));
+        out.flush();
     }
 }
 
@@ -1891,6 +1928,62 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(5));
         stage.done(None);
         assert_eq!(rec.text(), "... preflight\n");
+        assert_eq!(rec.flush_count(), 1);
+    }
+
+    /// The media title prints once above the moving line; the line itself
+    /// stays the stage's, and a repeated name prints nothing.
+    #[test]
+    fn stage_title_prints_above_the_progress_line() {
+        let rec = RecordingOut::default();
+        let sink: SharedSink = Arc::new(Mutex::new(rec.clone()));
+        let frames = flat_frames(&lines(&["...", ">>"]), 214);
+        let freeze = flat_freeze("...", 214);
+        let mut stage = Stage::new(
+            "downloading",
+            frames,
+            0.001,
+            freeze,
+            true,
+            Arc::clone(&sink),
+        );
+        stage.start();
+        let live = stage.live_handle();
+        live.set(Some("12.0% of 1MiB".to_string()));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        live.set_title("My Video");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        live.set_title("My Video");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        stage.done(Some("finished"));
+        let text = rec.text();
+        assert_eq!(
+            text.matches("My Video").count(),
+            1,
+            "the same name prints once: {text}"
+        );
+        assert!(
+            text.contains("\r\x1b[K  \x1b[38;5;250mMy Video\x1b[0m\n"),
+            "the title is a whole grey line: {text}"
+        );
+        assert_eq!(stage.title().as_deref(), Some("My Video"));
+        let title_at = text.find("My Video").expect("title line");
+        assert!(
+            title_at < text.find("finished").expect("final line"),
+            "the title lands before the verdict: {text}"
+        );
+    }
+
+    /// Off color the title is a plain line with no rewrite prefix.
+    #[test]
+    fn stage_title_without_color_is_a_plain_line() {
+        let rec = RecordingOut::default();
+        let sink: SharedSink = Arc::new(Mutex::new(rec.clone()));
+        let frames = flat_frames(&lines(&["..."]), 214);
+        let freeze = flat_freeze("...", 214);
+        let stage = Stage::new("preflight", frames, 0.001, freeze, false, Arc::clone(&sink));
+        stage.live_handle().set_title("My Video");
+        assert_eq!(rec.text(), "  My Video\n");
         assert_eq!(rec.flush_count(), 1);
     }
 

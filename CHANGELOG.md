@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.12.0
+
+### Changes
+
+#### All platforms
+
+* The download stage names the file it fetches. The resolved name (the video title, or the output template's name) prints once above the progress line, so a run in flight says what it downloads. The line drops the media extension and the `.fNNN` stream suffix of a merged download, and a repeated name prints once.
+* Item 1's mode question takes two lines inside the box: the four choices on the first line and the prompt on the second.
+
+#### Documentation
+
+* requirements.md at the root lists what a machine needs to run a release bundle: supported systems, runtime payloads, disk and network.
+
 ## 2.11.1
 
 ### Fixes

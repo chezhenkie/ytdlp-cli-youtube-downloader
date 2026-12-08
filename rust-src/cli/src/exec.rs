@@ -309,6 +309,37 @@ fn sub_code(name: &str) -> String {
     }
 }
 
+/// The media title out of yt-dlp's `[download] Destination:` line: the
+/// last path component without the extension, and without the
+/// `.f<format>` suffix a chosen stream of a merge carries, so both
+/// streams of one file answer the same name. Wording that is not the
+/// destination line answers None and keeps feeding the live progress.
+fn destination_title(body: &str) -> Option<String> {
+    let path = body.strip_prefix("Destination:")?.trim();
+    if path.is_empty() {
+        return None;
+    }
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let mut stem = match name.rfind('.') {
+        Some(i) if i > 0 => &name[..i],
+        _ => name,
+    };
+    if let Some(i) = stem.rfind('.') {
+        let suffix = &stem[i + 1..];
+        if let Some(digits) = suffix.strip_prefix('f')
+            && !digits.is_empty()
+            && digits.chars().all(|ch| ch.is_ascii_digit())
+        {
+            stem = &stem[..i];
+        }
+    }
+    if stem.is_empty() {
+        None
+    } else {
+        Some(ascii_safe(stem))
+    }
+}
+
 /// `run_download(binary, opts, stage)`: run yt-dlp with no input; escape
 /// stops it and the caller cleans partials. stdout is piped so
 /// `[download]` progress lines feed the stage line, subtitle write lines
@@ -349,8 +380,15 @@ pub fn run_download(
             let decoded = String::from_utf8_lossy(&buf);
             let line = py_rstrip(&decoded);
             if let Some(rest) = line.strip_prefix("[download]") {
-                // no Destination flash: it would replace the spinner
                 let body = py_split_ws(rest).join(" ");
+                if body.starts_with("Destination:")
+                    && let Some(handle) = &live
+                    && let Some(title) = destination_title(&body)
+                {
+                    // the file yt-dlp resolved, painted above the spinner
+                    handle.set_title(&title);
+                }
+                // no Destination flash: it would replace the spinner
                 if !body.is_empty()
                     && !body.starts_with("Destination:")
                     && let Some(handle) = &live
@@ -1698,7 +1736,35 @@ mod tests {
             stage.live().as_deref(),
             Some("5.0% of 1.50MiB at 2.34MiB/s ETA 00:12")
         );
+        // the Destination line feeds the title line, not the progress line
+        assert_eq!(stage.title().as_deref(), Some("video"));
         assert_eq!(kill_count.get(), 0);
+    }
+
+    /// The title line comes from the Destination path: the extension and
+    /// the `.fNNN` stream suffix are dropped, so both streams of a merge
+    /// answer the same name; other bodies keep feeding the progress line.
+    #[test]
+    fn destination_title_reads_the_media_name() {
+        assert_eq!(
+            destination_title("Destination: out/My Video [abc].f137.mp4").as_deref(),
+            Some("My Video [abc]")
+        );
+        assert_eq!(
+            destination_title("Destination: C:\\dl\\A.B.f251.webm").as_deref(),
+            Some("A.B")
+        );
+        assert_eq!(
+            destination_title("Destination: out/Title.mp4").as_deref(),
+            Some("Title")
+        );
+        assert_eq!(destination_title("Destination:"), None);
+        assert_eq!(destination_title("  12.0% of 1MiB"), None);
+        // console-safe like every other yt-dlp line (NFR-6)
+        assert_eq!(
+            destination_title("Destination: out/Caf\u{e9} \u{2014} live.mp4").as_deref(),
+            Some("Caf? - live")
+        );
     }
 
     #[test]

@@ -310,15 +310,20 @@ fn paint_batch(
 }
 
 /// Item 1 asks for the run's mode before it takes any url: the same four
-/// choices the key rows carry, answered as a line. Enter keeps video with
-/// sound; escape returns to the menu.
+/// choices the key rows carry, answered as a line. The choices print on
+/// two lines so the prompt stays inside the box width. Enter keeps video
+/// with sound; escape returns to the menu.
 fn batch_mode(io: &mut Io, world: &World) -> Result<DownloadMode, MenuErr> {
     loop {
-        let raw = match read(
+        print_line(
             io,
-            "  download type - 0 video with sound, a audio only, v video only, s summary (enter = 0): ",
-            None,
-        ) {
+            &c(
+                world.use_color,
+                A_GREY,
+                "  download type - 0 video with sound, a audio only,",
+            ),
+        );
+        let raw = match read(io, "  v video only, s summary (enter = 0): ", None) {
             ReadOutcome::Line(line) => line,
             ReadOutcome::Escape => return Err(MenuErr::GoBack),
             ReadOutcome::Eof => return Err(MenuErr::Eof),
@@ -1516,6 +1521,16 @@ mod tests {
         let text = rec.text();
         assert!(text.contains("mode: audio only"), "{text}");
         assert!(text.contains("url 1 of 3"), "{text}");
+        // the choices take two lines so the prompt stays inside the box
+        let choices = "  download type - 0 video with sound, a audio only,";
+        let ask = "  v video only, s summary (enter = 0): ";
+        assert!(text.contains(choices), "{text}");
+        assert_eq!(reader.prompts[0], ask, "the prompt is the second line");
+        assert_eq!(reader.prompts.len(), 3, "mode, url 1, url 4");
+        assert!(
+            choices.chars().count() < WIDTH as usize && ask.chars().count() < WIDTH as usize,
+            "both mode lines stay inside the box width"
+        );
     }
 
     /// FR-12: an unknown answer at the mode prompt says the four keys and
