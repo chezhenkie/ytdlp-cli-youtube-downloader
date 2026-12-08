@@ -109,7 +109,7 @@ Decision: accepted.
 Findings: F05, C01, C03.
 Change: Reword the bare-cli sentence in `RELEASE-NOTES.md` and `specsheet/01` to the README's "since v2.1.1" scope. Replace the stale preflight quote in `specsheet/01` with the line the code prints. Remove the "(07 register note)" citation in `specsheet/03` and state the signing fact without an unresolvable target.
 Files: `RELEASE-NOTES.md`, `specsheet/01-problem-goals.md`, `specsheet/03-native-decisions.md`.
-Check: `git grep -n "No release publishes a bare cli image"` returns nothing and the "since v2.1.1" sentence is present; `git grep -n "ready - yt-dlp v"` and `git grep -n "07 register note"` return nothing. The current tree finds all three.
+Check: `git grep -n "No release publishes a bare cli image" -- ':!audit'` returns nothing and the "since v2.1.1" sentence is present; `git grep -n "ready - yt-dlp v" -- ':!audit'` and `git grep -n "07 register note" -- ':!audit'` return nothing. The product docs held all three before this change; the audit records keep them as history.
 Risk: none; text only.
 Decision: accepted.
 
