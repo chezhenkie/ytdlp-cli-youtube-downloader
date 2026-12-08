@@ -220,9 +220,10 @@ fn with_ext(template: &str) -> String {
 }
 
 /// `output_args(s)`: the shared `-o`/`-P` set for the video and subtitle
-/// passes. Both `-P` entries are skipped when the template is absolute.
-/// `auto` is the `auto_outdir()` answer for the caller (memoized in the
-/// real glue).
+/// passes. The `home` entry is skipped when the template is absolute; the
+/// `temp` entry always points at the work folder, so the escape cleanup can
+/// remove the part files. `auto` is the `auto_outdir()` answer for the
+/// caller (memoized in the real glue).
 pub fn output_args(s: &Obj, root: &str, auto: Option<&str>) -> Result<Vec<String>, ShapeKind> {
     let template = match config::get(s, "filename_template") {
         Some(v) if config::py_truthy(v) => match v {
@@ -238,14 +239,14 @@ pub fn output_args(s: &Obj, root: &str, auto: Option<&str>) -> Result<Vec<String
     };
     let template = with_ext(&template);
     let mut opts = vec!["-o".to_string(), template.clone()];
+    let outdir = resolve::resolve_outdir(s, auto, root)?;
     if !abs_re_match(&template) {
-        let outdir = resolve::resolve_outdir(s, auto, root)?;
-        let temp = resolve::py_path_join(&outdir, resolve::TEMP_DIR_NAME);
         opts.push("-P".to_string());
         opts.push(format!("home:{outdir}"));
-        opts.push("-P".to_string());
-        opts.push(format!("temp:{temp}"));
     }
+    let temp = resolve::py_path_join(&outdir, resolve::TEMP_DIR_NAME);
+    opts.push("-P".to_string());
+    opts.push(format!("temp:{temp}"));
     Ok(opts)
 }
 
@@ -550,14 +551,28 @@ mod tests {
             ])
         );
 
-        // absolute templates suppress both -P entries, \x counts too
+        // absolute templates keep the work folder; only the home entry drops,
+        // \x counts too
         let s = settings(&[("filename_template", Value::Str("/abs/%(title)s".into()))]);
+        let outdir = resolve::resolve_outdir(&s, None, "root").unwrap();
         assert_eq!(
             output_args(&s, "root", None).unwrap(),
-            strings(&["-o", "/abs/%(title)s.%(ext)s"])
+            strings(&[
+                "-o",
+                "/abs/%(title)s.%(ext)s",
+                "-P",
+                &format!(
+                    "temp:{}",
+                    resolve::py_path_join(&outdir, resolve::TEMP_DIR_NAME)
+                ),
+            ])
         );
         let s = settings(&[("filename_template", Value::Str("C:\\tpl".into()))]);
-        assert_eq!(output_args(&s, "root", None).unwrap().len(), 2);
+        let argv = output_args(&s, "root", None).unwrap();
+        assert_eq!(argv.len(), 4);
+        assert_eq!(argv[0], "-o");
+        assert_eq!(argv[2], "-P");
+        assert!(argv[3].starts_with("temp:"));
 
         // falsy template uses the shipped default
         let s = settings(&[("filename_template", Value::Null)]);
