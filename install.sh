@@ -14,7 +14,8 @@
 # It downloads the bundle from the GitHub release, verifies its sha256 against
 # the Checksums block of that release's RELEASE-NOTES.md, unpacks it to
 # ~/.local/share/ytsumrizer and links ~/.local/bin/ytsumrizer. An existing
-# config/settings.json survives a re-install.
+# config/settings.json survives a re-install. A foreign file or link at the
+# link path stops the install; it is never replaced.
 
 set -eu
 
@@ -90,6 +91,18 @@ elif command -v shasum >/dev/null 2>&1; then
 	sha_tool=shasum
 else
 	die "sha256sum or shasum is required to verify the download"
+fi
+
+# The install link is replaced only when it is this installation's own link.
+# A foreign file or link is never removed; the uninstall path applies the
+# same test.
+if [ -L "$link" ]; then
+	case $(readlink "$link") in
+		"$target"/*) ;;
+		*) die "refusing to replace $link - it is not this installation's link; remove it and re-run" ;;
+	esac
+elif [ -e "$link" ]; then
+	die "refusing to replace $link - it is not this installation's link; remove it and re-run"
 fi
 
 case $version in
