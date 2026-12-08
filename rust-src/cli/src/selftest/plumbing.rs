@@ -228,7 +228,7 @@ pub(super) fn arch_name() -> &'static str {
 pub(super) fn py_opt_str(v: Option<&str>) -> String {
     match v {
         None => "None".to_string(),
-        Some(s) => format!("'{}'", pytext::py_repr_str(s)),
+        Some(s) => pytext::py_repr_str(s),
     }
 }
 
@@ -478,3 +478,15 @@ pub(super) fn memo_shim(dir: &str) -> String {
 }
 
 // ============================================================== sections
+
+#[cfg(test)]
+mod tests {
+    use super::py_opt_str;
+
+    #[test]
+    fn py_opt_str_carries_one_pair_of_quotes() {
+        assert_eq!(py_opt_str(Some("x")), "'x'");
+        assert_eq!(py_opt_str(Some("it's")), "\"it's\"");
+        assert_eq!(py_opt_str(None), "None");
+    }
+}
