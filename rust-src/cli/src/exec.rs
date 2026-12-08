@@ -175,6 +175,13 @@ pub fn drop_temp_dir_force(saved: &Obj, auto: Option<&str>, root: &str) {
 /// holds no candidate. Ties keep the first file read (python's glob
 /// order; fixtures keep mtimes distinct).
 pub fn newest_since(folder: &str, since: f64, slack: f64) -> Option<String> {
+    newest_since_skipping(folder, since, slack, &[])
+}
+
+/// `newest_since` over fresh files, skipping the named extensions. The
+/// saved-file report uses it so the line names the media, not the info
+/// field or the summary text the same run wrote beside it.
+fn newest_since_skipping(folder: &str, since: f64, slack: f64, skip: &[&str]) -> Option<String> {
     let entries = std::fs::read_dir(folder).ok()?;
     let mut best: Option<(f64, String)> = None;
     for entry in entries.flatten() {
@@ -185,6 +192,13 @@ pub fn newest_since(folder: &str, since: f64, slack: f64) -> Option<String> {
             continue;
         };
         if !meta.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|x| x.to_str())
+            .map(|x| x.to_ascii_lowercase());
+        if ext.as_deref().is_some_and(|e| skip.contains(&e)) {
             continue;
         }
         let Some(mtime) = resolve::mtime_from_meta(&meta) else {
@@ -864,7 +878,7 @@ fn preflight(s: &Obj, ctx: &mut DownloadCtx, kind: &str) -> Result<(String, Opti
 /// The saved file line after a zero-exit media run: the newest fresh file
 /// in the output folder, or the folder itself when nothing is fresh.
 fn report_saved(ctx: &DownloadCtx, outdir: &str, started: f64) {
-    match newest_since(outdir, started, 2.0) {
+    match newest_since_skipping(outdir, started, 2.0, &["description", "txt"]) {
         None => print_out(&ctx.sink, &format!("saved to {outdir}")),
         Some(path) => {
             let name = std::path::Path::new(&path)
@@ -1601,6 +1615,22 @@ mod tests {
         assert!(newest_since(&dir.join("sub").to_string_lossy(), since, 2.0).is_none());
         // an unreadable folder answers None like python's OSError branch
         assert!(newest_since(&format!("{dir_text}/gone"), since, 2.0).is_none());
+        // the saved-file report skips the info field: a newer .description
+        // is not the media the line names
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("movie.mp4"), b"m").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("movie.description"), b"d").unwrap();
+        assert!(
+            newest_since(&dir_text, since, 2.0)
+                .unwrap()
+                .ends_with("movie.description")
+        );
+        assert!(
+            newest_since_skipping(&dir_text, since, 2.0, &["description", "txt"])
+                .unwrap()
+                .ends_with("movie.mp4")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
