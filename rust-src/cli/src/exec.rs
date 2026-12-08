@@ -1140,6 +1140,15 @@ fn strip_files(
     written
 }
 
+/// The summary prompt's accepted answers: y, yes, on and 1 start the
+/// audio-only pass; n, no, off, 0, an empty line and anything else skip.
+pub(crate) fn summary_wants_audio(text: &str) -> bool {
+    matches!(
+        text.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes" | "on" | "1"
+    )
+}
+
 /// `do_summary` (FR-22): the summary grab behind the `s` key. The
 /// subtitle pass runs first and the fresh files go through the srt
 /// stripper in its text mode, whatever the strip settings say. When that
@@ -1291,17 +1300,12 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     // No text means no summary. The audio-only run is offered, never
     // started on its own: the user can decline and take the `a` key later.
     let answer = ctx.reader.read_line(
-        "  no download possible - download audio only for transcribing? y/n: ",
+        "  no download possible - audio only for transcribing? y/n: ",
         None,
         ctx.out,
     );
     let wants_audio = match answer {
-        ReadOutcome::Line(text) => {
-            matches!(
-                text.trim().to_lowercase().as_str(),
-                "y" | "yes" | "on" | "1"
-            )
-        }
+        ReadOutcome::Line(text) => summary_wants_audio(&text),
         ReadOutcome::Escape => {
             let tail = stop_cleanup(s, ctx.auto, ctx.root, sub_started);
             print_out(&ctx.sink, &format!("  summary - stopped by escape{tail}"));
@@ -2391,7 +2395,7 @@ mod tests {
             interrupt_scope: None,
         };
         let s = config::defaults();
-        world.reader = ScriptedReader::new(vec![ScriptItem::Line("y".to_string())]);
+        world.reader = ScriptedReader::new(vec![ScriptItem::Line("yes".to_string())]);
         let sink = world.sink();
         let rc = with_ctx!(&mut world, sink, |ctx| {
             do_summary(&s, "https://x/y", &mut ctx, &mut rt)
@@ -2477,7 +2481,7 @@ mod tests {
             interrupt_scope: None,
         };
         let s = config::defaults();
-        world.reader = ScriptedReader::new(vec![ScriptItem::Line("n".to_string())]);
+        world.reader = ScriptedReader::new(vec![ScriptItem::Line("no".to_string())]);
         let sink = world.sink();
         let rc = with_ctx!(&mut world, sink, |ctx| {
             do_summary(&s, "https://x/y", &mut ctx, &mut rt)
@@ -2500,5 +2504,17 @@ mod tests {
         );
         assert!(!printed.contains("summary - sound saved"), "{printed}");
         assert_eq!(config::get(&s, "run_mode"), None);
+    }
+
+    /// The summary prompt accepts y/yes/on/1 and skips on n/no/off/0,
+    /// an empty line and anything else.
+    #[test]
+    fn summary_prompt_answers_match_the_contract() {
+        for text in ["y", "Y", "yes", "YES", " yes ", "on", "1"] {
+            assert!(summary_wants_audio(text), "text {text:?}");
+        }
+        for text in ["n", "N", "no", "NO", "off", "0", "", "maybe", "yy"] {
+            assert!(!summary_wants_audio(text), "text {text:?}");
+        }
     }
 }
