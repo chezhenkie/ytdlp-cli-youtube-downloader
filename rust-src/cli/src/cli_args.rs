@@ -139,7 +139,7 @@ const OPTIONS: &[OptionDef] = &[
         takes_value: false,
         choices: None,
         metavar: "",
-        help: "show resolved paths/versions",
+        help: "show resolved paths and the yt-dlp check result",
         dest: Dest::Check,
     },
     OptionDef {
@@ -147,7 +147,7 @@ const OPTIONS: &[OptionDef] = &[
         takes_value: false,
         choices: None,
         metavar: "",
-        help: "update the yt-dlp binary in place",
+        help: "update yt-dlp and this cli",
         dest: Dest::Update,
     },
     OptionDef {
@@ -529,8 +529,8 @@ mod tests {
             "  --subs                subtitles\n",
             "  --playlist            playlist mode\n",
             "  --menu                force menu even with URL\n",
-            "  --check               show resolved paths/versions\n",
-            "  --update              update the yt-dlp binary in place\n",
+            "  --check               show resolved paths and the yt-dlp check result\n",
+            "  --update              update yt-dlp and this cli\n",
             "  --selftest            run built-in logic tests\n",
         );
         assert_eq!(help_78(), expected);
@@ -578,10 +578,11 @@ mod tests {
             "  --playlist      playlist mode\n",
             "  --menu          force menu even with\n",
             "                  URL\n",
-            "  --check         show resolved\n",
-            "                  paths/versions\n",
-            "  --update        update the yt-dlp\n",
-            "                  binary in place\n",
+            "  --check         show resolved paths\n",
+            "                  and the yt-dlp check\n",
+            "                  result\n",
+            "  --update        update yt-dlp and\n",
+            "                  this cli\n",
             "  --selftest      run built-in logic\n",
             "                  tests\n",
         );
@@ -589,9 +590,9 @@ mod tests {
     }
 
     /// The full width sweep digest: the `-h` output for every formatter
-    /// width 11..=200, LF-normalized, separated by `==W==\n`. The parser
-    /// and wrapping still match the reference; the description line now
-    /// carries the product text.
+    /// width 11..=200, LF-normalized, separated by `==W==\n`. The digest
+    /// pins the current product text; the parser and wrapping still follow
+    /// the reference.
     #[test]
     fn help_width_sweep_matches_the_reference_digest() {
         let mut blob: Vec<u8> = Vec::new();
@@ -605,7 +606,7 @@ mod tests {
         }
         assert_eq!(
             crate::sha256::sha256_hex(&blob),
-            "f082d00f1d01a6d6240d556e27dbb0d322f85102391f16878d4cbe0f3e53931f"
+            "72c92582afb47b1425e2fa515ce76be0bb661f7fe6c662d1baa7f226ae4766a1"
         );
     }
 
