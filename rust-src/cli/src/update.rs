@@ -419,13 +419,26 @@ fn fetch_and_install(ctx: &mut UpdateCtx, release: &Release, staged: &str) -> (b
     (ok, msg)
 }
 
+/// Two paths that name the same file, after canonicalization. A saved
+/// `yt_dlp_path` may spell the bundled payload with `.` or `..` segments.
+fn same_file(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
 /// `update_yt_dlp(s)`: in-place self-update of the resolved yt-dlp
 /// binary. The bundled payload updates as a tree - tag, zip and digest
 /// from one releases API GET, verify, extract, swap the binary and
 /// `_internal` with rollback - because `-U` on a onedir build replaces
 /// the launcher with a onefile image and leaves the tree behind. A
-/// user-set `yt_dlp_path` keeps `<binary> -U`; that copy is not ours to
-/// restructure. Returns true when the update ran or the payload was
+/// user-set `yt_dlp_path` that is not the bundled payload keeps
+/// `<binary> -U`; a saved path that resolves to the bundled payload is
+/// still the tree. Returns true when the update ran or the payload was
 /// already current.
 pub fn update_yt_dlp(s: &Obj, ctx: &mut UpdateCtx) -> bool {
     let bin_dir = resolve::py_path_join(ctx.root, "bin");
@@ -453,9 +466,10 @@ pub fn update_yt_dlp(s: &Obj, ctx: &mut UpdateCtx) -> bool {
         return false;
     }
     tty::emit_line(&ctx.sink, &format!("yt-dlp binary : {binary}"));
-    let saved = config::get(s, "yt_dlp_path").is_some_and(config::py_truthy);
     let bundled = resolve::py_path_join(&bin_dir, resolve::platform_bin_name(ctx.platform));
-    if !saved && binary == bundled {
+    // A saved path that resolves to the bundled payload is still the tree:
+    // `-U` would replace the launcher and leave `_internal` behind.
+    if same_file(&binary, &bundled) {
         return update_bundled_yt_dlp(ctx, &binary, &old);
     }
     // the flag path only fires when the handler is armed, and it is
@@ -1181,6 +1195,42 @@ mod tests {
         assert_eq!(printed[1], format!("yt-dlp binary : {binary}"));
         assert_eq!(printed[2], "yt-dlp updated");
         assert_eq!(printed[3], format!("  cli v{}", crate::VERSION));
+        std::fs::remove_dir_all(&h.dir).unwrap();
+    }
+
+    #[test]
+    fn a_saved_bundled_path_still_updates_the_tree() {
+        let mut h = Harness::new("saved-tree-update");
+        let bin = resolve::py_path_join(&h.dir, "bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let binary = resolve::py_path_join(&bin, "yt-dlp.exe");
+        std::fs::write(&binary, b"the old onefile").unwrap();
+        let zip = tree_zip("yt-dlp.exe");
+        let digest = crate::sha256::sha256_hex(&zip);
+        h.http = FakeHttp::new()
+            .with_text(
+                YTDLP_RELEASES_API,
+                &tree_release("2026.09.01", "yt-dlp_win.zip", Some(&digest)),
+            )
+            .with_file("https://example.invalid/tree", &zip)
+            .with_text(RELEASES_API, &current_release());
+        h.probes.push_back(("2026.08.19".to_string(), 0));
+        h.probes.push_back(("2026.09.01".to_string(), 0));
+        let mut s = settings();
+        // a saved spelling with .. still names the bundled payload
+        let saved = format!("{bin}/../bin/yt-dlp.exe");
+        config::set(&mut s, "yt_dlp_path", Value::Str(saved));
+        assert!(h.all(&mut s).unwrap());
+        assert_eq!(
+            h.updates,
+            Vec::<String>::new(),
+            "no -U on a saved bundled path"
+        );
+        assert_eq!(
+            std::fs::read(&binary).unwrap(),
+            b"the new tree binary",
+            "the tree updater replaced the launcher"
+        );
         std::fs::remove_dir_all(&h.dir).unwrap();
     }
 
