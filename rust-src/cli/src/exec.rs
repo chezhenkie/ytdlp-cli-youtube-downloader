@@ -938,7 +938,12 @@ fn preflight(s: &Obj, ctx: &mut DownloadCtx, kind: &str) -> Result<(String, Opti
 /// The saved file line after a zero-exit media run: the newest fresh file
 /// in the output folder, or the folder itself when nothing is fresh.
 fn report_saved(ctx: &DownloadCtx, outdir: &str, started: f64) {
-    match newest_since_skipping(outdir, started, 2.0, &["description", "txt"]) {
+    match newest_since_skipping(
+        outdir,
+        started,
+        2.0,
+        &["description", "txt", "srt", "vtt", "ass", "ssa"],
+    ) {
         None => print_out(&ctx.sink, &format!("saved to {outdir}")),
         Some(path) => {
             let name = std::path::Path::new(&path)
@@ -1775,6 +1780,19 @@ mod tests {
             newest_since_skipping(&dir_text, since, 2.0, &["description", "txt"])
                 .unwrap()
                 .ends_with("movie.mp4")
+        );
+        // a fresh subtitle is a sidecar too, never the media the line names
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("movie.en.srt"), b"s").unwrap();
+        assert!(
+            newest_since_skipping(
+                &dir_text,
+                since,
+                2.0,
+                &["description", "txt", "srt", "vtt", "ass", "ssa"]
+            )
+            .unwrap()
+            .ends_with("movie.mp4")
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
