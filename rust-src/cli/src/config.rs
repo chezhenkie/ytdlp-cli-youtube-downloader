@@ -535,7 +535,9 @@ pub fn load_settings(path: &Path) -> Result<LoadOutcome, ShapeError> {
 /// Python `save_settings`: render, skip when the newline-translated
 /// existing text already matches, create parents, write the `.tmp` file,
 /// rename it over the target. The render carries LF; the tmp step is a
-/// create-or-truncate write exactly like python's `open(tmp, "w")`.
+/// create-or-truncate write exactly like python's `open(tmp, "w")`. A
+/// failed write or rename removes the tmp, so no second settings file
+/// stays behind.
 pub fn save_settings(path: &Path, s: &Obj) -> Result<(), SaveError> {
     let data = render_settings_file(s);
     match read_text(path) {
@@ -555,8 +557,11 @@ pub fn save_settings(path: &Path, s: &Obj) -> Result<(), SaveError> {
         std::fs::create_dir_all(parent).map_err(SaveError::Io)?;
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data.as_bytes()).map_err(SaveError::Io)?;
-    std::fs::rename(&tmp, path).map_err(SaveError::Io)?;
+    let write = std::fs::write(&tmp, data.as_bytes()).and_then(|()| std::fs::rename(&tmp, path));
+    if let Err(e) = write {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(SaveError::Io(e));
+    }
     Ok(())
 }
 
@@ -1067,6 +1072,21 @@ mod tests {
             other => panic!("unexpected result {other:?}"),
         }
         assert_eq!(std::fs::read(&path).unwrap(), [0xbd]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_removes_a_tmp_file_when_the_rename_fails() {
+        let dir = temp_case("renametmp");
+        let path = dir.join("settings.json");
+        // a non-empty directory at the target makes the rename fail on
+        // windows and posix alike
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("keep"), b"x").unwrap();
+        let mut s = Obj::new();
+        set(&mut s, "aa", Value::Int(1));
+        assert!(matches!(save_settings(&path, &s), Err(SaveError::Io(_))));
+        assert!(!path.with_extension("tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
