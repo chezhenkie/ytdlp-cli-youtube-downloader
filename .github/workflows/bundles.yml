@@ -138,6 +138,14 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or "$ff" -notmatch '^ffmpeg version') { throw "staged ffmpeg probe failed: $ff" }
           Write-Host "staged ffmpeg runs: $($ff | Select-Object -First 1)"
           Compress-Archive -Path $stage -DestinationPath "dist/ytsumrizer-v$ver-windows.zip"
+      - name: release document gate
+        shell: pwsh
+        run: |
+          $m = [regex]::Match((Get-Content rust-src/Cargo.toml -Raw), '(?m)^version = "([^"]+)"')
+          if (-not $m.Success) { throw "version not found in rust-src/Cargo.toml" }
+          $ver = $m.Groups[1].Value
+          python rust-src/tools/check_release_docs.py "dist/ytsumrizer-v$ver" --after rust-src/packaging/installer-after.txt
+          if ($LASTEXITCODE -ne 0) { throw "the staged release documents are stale" }
       - name: install Inno Setup (the setup.exe it builds needs nothing at run time)
         shell: pwsh
         run: choco install innosetup --no-progress -y
