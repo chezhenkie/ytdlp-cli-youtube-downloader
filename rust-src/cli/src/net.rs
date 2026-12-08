@@ -26,7 +26,7 @@ use crate::pyfs;
 use ureq::ResponseExt;
 
 /// python's `User-Agent` for every request.
-pub const USER_AGENT: &str = "yt-dlp-cli";
+pub const USER_AGENT: &str = "ytsumrizer";
 /// `DL_TIMEOUT`: the binary-download ceiling, 30 minutes.
 pub const DL_TIMEOUT: u64 = 1800;
 /// `CHECK_TIMEOUT`: the non-forced auto-update check (audit F3, owner
@@ -314,8 +314,9 @@ mod tests {
     }
 
     #[test]
-    fn text_reads_a_loopback_body_with_the_python_user_agent() {
+    fn text_reads_a_loopback_body_with_the_product_user_agent() {
         env_test(|| {
+            assert_eq!(USER_AGENT, "ytsumrizer");
             let (port, server) = one_shot(ok_response("hello").into_bytes());
             let mut http = UreqHttp::new();
             let body = http
