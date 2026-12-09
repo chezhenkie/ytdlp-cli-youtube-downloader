@@ -105,25 +105,21 @@ pub(super) fn section_subs(c: &mut Checker<'_>) {
                 - wording may have changed, please report",
         &py_opt_str(Some(&sm2)),
     );
-    let fl = exec::sub_fail_lines(Some(r429_src));
+    let fl = exec::sub_fail_line();
     c.check(
-        "sub fail lines verdict",
-        fl.first().map(String::as_str)
-            == Some("subtitles - not fetched (video kept). unable to download subtitles"),
-        &py_opt_str(fl.first().map(String::as_str)),
+        "sub fail line verdict",
+        fl == "subtitles - could not download (video kept)",
+        &py_opt_str(Some(fl)),
     );
     c.check(
-        "sub fail lines classified reason",
-        fl.get(1).map(String::as_str)
-            == Some("subtitle error - the subtitle api answered 429 too many requests"),
-        &py_opt_str(fl.get(1).map(String::as_str)),
+        "sub fail line fits the box",
+        fl.chars().count() <= 64,
+        &fl.chars().count().to_string(),
     );
-    let fl2 = exec::sub_fail_lines(Some("SOMETHING ODD"));
     c.check(
-        "sub fail lines parse-miss note",
-        fl2.get(1).map(String::as_str)
-            == Some("subtitle error - yt-dlp wording not recognized - please report"),
-        &py_opt_str(fl2.get(1).map(String::as_str)),
+        "sub fail line names the kept video",
+        fl.contains("(video kept)"),
+        &py_opt_str(Some(fl)),
     );
     let _ = &c;
 }

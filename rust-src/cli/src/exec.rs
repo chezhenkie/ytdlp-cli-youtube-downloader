@@ -76,19 +76,12 @@ pub fn sub_success_lines(codes: &[String]) -> (String, String) {
     }
 }
 
-/// Verdict lines for a failed subtitle pass: the not-fetched verdict plus
-/// the classified reason, or the IF-4 note when the error line matched no
-/// known wording.
-pub fn sub_fail_lines(err: Option<&str>) -> Vec<String> {
-    let mut lines =
-        vec!["subtitles - not fetched (video kept). unable to download subtitles".to_string()];
-    match sub_fail_reason(err) {
-        Some(reason) => lines.push(format!("subtitle error - {reason}")),
-        None => {
-            lines.push("subtitle error - yt-dlp wording not recognized - please report".to_string())
-        }
-    }
-    lines
+/// The one-line verdict for a failed subtitle pass that wrote nothing:
+/// the video is kept and the screen stays on one line whatever yt-dlp
+/// said. The classified reason stays on the partial-pass path where
+/// files landed.
+pub fn sub_fail_line() -> &'static str {
+    "subtitles - could not download (video kept)"
 }
 
 /// Verdict lines for a subtitle pass that exited nonzero after writing
@@ -1112,9 +1105,7 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
                 st2.done(Some(&miss));
             }
         } else {
-            for line in sub_fail_lines(Some(&err2)) {
-                st2.done(Some(line.as_str()));
-            }
+            st2.done(Some(sub_fail_line()));
         }
     }
 
@@ -1308,7 +1299,6 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
         st.done(Some(&format!("summary - stopped by escape{tail}")));
         return 130;
     }
-    let mut err = err;
     let mut paths = srtstripper::subs_written(&outdir, &sub_before);
     // Same FR-9 walk as a download: no subtitle file after the configured
     // pass means the track is not served; offered tracks are tried in
@@ -1348,9 +1338,8 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
                 st.done(None);
                 return shape_abort(shape);
             }
-            FallbackEnd::Done { rc: r, err: e, .. } => {
+            FallbackEnd::Done { rc: r, .. } => {
                 rc = r;
-                err = e;
                 paths = srtstripper::subs_written(&outdir, &sub_before);
             }
         }
@@ -1383,9 +1372,7 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
             }
         }
     } else {
-        let lines = sub_fail_lines(Some(&err));
-        st.done(Some(&lines[0]));
-        st.done(Some(&lines[1]));
+        st.done(Some(sub_fail_line()));
     }
 
     if text_saved {
@@ -1708,22 +1695,12 @@ mod tests {
     }
 
     #[test]
-    fn sub_fail_lines_match_selftest_pins() {
-        let r429_src =
-            "ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests";
-        let lines = sub_fail_lines(Some(r429_src));
-        assert_eq!(
-            lines[0],
-            "subtitles - not fetched (video kept). unable to download subtitles"
-        );
-        assert_eq!(
-            lines[1],
-            "subtitle error - the subtitle api answered 429 too many requests"
-        );
-        let lines = sub_fail_lines(Some("SOMETHING ODD"));
-        assert_eq!(
-            lines[1],
-            "subtitle error - yt-dlp wording not recognized - please report"
+    fn sub_fail_line_matches_selftest_pins() {
+        let line = sub_fail_line();
+        assert_eq!(line, "subtitles - could not download (video kept)");
+        assert!(
+            line.chars().count() <= WIDTH as usize,
+            "fits the box: {line}"
         );
     }
 
