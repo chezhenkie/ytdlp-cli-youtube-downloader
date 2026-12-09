@@ -59,3 +59,7 @@ Excluded by the owner: the screenshots and the process-flow diagram (resources/s
 ## Step 5 verdict
 
 Closed. The documents match the code and the published artifact, and the workspace is clean and pushed. The audit is complete; P21 applies at the next tag. The next release carries the fixed documents, the v1.6.6 stripper and the release document gate.
+
+## Follow-up (v2.15.1 release)
+
+The first bundles dispatch after this check (run 48306686992 on 2277f2b) failed all seven jobs at the packaged selftest: its two absolute-template checks still asserted the pre-P06 argv (no -P, no temp work folder). a5f6038 syncs the checks to the shipped behavior (temp present, no home) and the rerun (run 48307321156) is green with selftest 186/0. Step 5 ran no new bundle, so the gap sat in the tree's selftest code, not in the published v2.15.0 artifact.
