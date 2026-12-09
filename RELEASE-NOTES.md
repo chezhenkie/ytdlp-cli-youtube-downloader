@@ -1,6 +1,6 @@
 # ytsumrizer v2.15.1
 
-The audit-fix release. The features, menu, keys, settings schema (18 keys), arguments and payload versions are the same as v2.15.0; the fixes below change behavior only where v2.15.0 was wrong.
+The audit-fix release. The features, menu, keys, settings schema (18 keys) and arguments are the same as v2.15.0; the fixes below change behavior only where v2.15.0 was wrong. The yt-dlp and ffmpeg payloads are unchanged; the srtstripper moves to 1.6.6.
 
 ## What changed vs v2.15.0
 
