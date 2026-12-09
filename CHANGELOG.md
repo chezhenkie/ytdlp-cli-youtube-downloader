@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.15.2
 
-### Changes
+### Fixes
 
 #### All platforms
 
