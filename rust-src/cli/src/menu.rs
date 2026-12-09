@@ -161,11 +161,12 @@ fn paint_menu(s: &Obj, io: &mut Io, world: &World) -> Result<(), MenuErr> {
 }
 
 /// The clipboard key rows (FR-17, FR-22, FR-23): every link the
-/// clipboard carries, comma or standalone-0 separated, repainted with the
-/// menu and its hint block, then the grab in the asked mode. No link
-/// prints the amber line and holds; the summary mode says what it is
-/// about to do. Escape during a run stops that run and the rest of the
-/// list.
+/// clipboard carries, space or comma separated, painted with the menu and
+/// its hint block, then the grab in the asked mode. A list repaints the
+/// menu before each link, the same run screen item 1 shows, so finished
+/// runs cannot stack up and scroll the screen away. No link prints the
+/// amber line and holds; the summary mode says what it is about to do.
+/// Escape during a run stops that run and the rest of the list.
 fn clipboard_grab(
     s: &mut Obj,
     io: &mut Io,
@@ -185,28 +186,23 @@ fn clipboard_grab(
         return Ok(ActOutcome::Repaint(true));
     }
     paint_menu(s, io, world)?;
-    if mode == DownloadMode::Summary {
-        print_line(
-            io,
-            &c(
-                world.use_color,
-                A_AMBER,
-                "  summary: subtitles to text first",
-            ),
-        );
-    }
     let total = urls.len();
     for (i, url) in urls.iter().enumerate() {
-        if total > 1 {
+        if i > 0 && total > 1 {
+            paint_menu(s, io, world)?;
+        }
+        if mode == DownloadMode::Summary {
             print_line(
                 io,
-                &(c(
+                &c(
                     world.use_color,
-                    A_GREY,
-                    &format!("  url {} of {}", i + 1, total),
-                ) + "  "
-                    + url),
+                    A_AMBER,
+                    "  summary: subtitles to text first",
+                ),
             );
+        }
+        if total > 1 {
+            print_line(io, &ui::url_head(i, total, url, world.use_color));
         }
         let rc = download(s, url, io, mode);
         // 130 is escape; -1 is the Ctrl+C cancel of this item. Either one
@@ -296,7 +292,7 @@ fn paint_batch(
         &c(
             world.use_color,
             A_AMBER,
-            "  urls - commas or 0s separate, empty line starts the downloads",
+            "  urls - spaces or commas separate, empty line starts",
         ),
     );
     print_line(
@@ -355,18 +351,18 @@ pub fn run_batch(
     for (i, text) in entries.iter().enumerate() {
         paint_menu(s, io, world)?;
         let url = clean_url(Some(text)).filter(|u| !u.is_empty());
-        let tail = match &url {
-            Some(u) => u.clone(),
-            None => c(world.use_color, A_AMBER, "error in url"),
-        };
         print_line(
             io,
-            &(c(
-                world.use_color,
-                A_GREY,
-                &format!("  url {} of {}", i + 1, total),
-            ) + "  "
-                + &tail),
+            &match &url {
+                Some(u) => ui::url_head(i, total, u, world.use_color),
+                None => {
+                    c(
+                        world.use_color,
+                        A_GREY,
+                        &format!("  url {} of {}  ", i + 1, total),
+                    ) + &c(world.use_color, A_AMBER, "error in url")
+                }
+            },
         );
         let Some(url) = url else {
             print_line(
@@ -389,7 +385,7 @@ pub fn run_batch(
 
 /// `multi_url`: pick the mode, then collect urls one per line, an empty
 /// line starts the downloads, escape returns to the menu. A line may hold
-/// several urls separated by commas or standalone 0s; a line with no url
+/// several urls separated by spaces or commas; a line with no url
 /// stays in the list marked. Returns True when the main menu must
 /// repaint.
 pub fn multi_url(
@@ -1477,8 +1473,7 @@ mod tests {
     }
 
     /// FR-12: item 1 asks for the mode first, then takes a pasted list;
-    /// commas and standalone 0s split it, and the mode stays a per-run
-    /// value.
+    /// spaces and commas split it, and the mode stays a per-run value.
     #[test]
     fn item1_asks_the_mode_and_takes_a_pasted_list() {
         let tmp = TempConfig::new();
@@ -1597,6 +1592,11 @@ mod tests {
         assert_eq!(seen[1].0, "https://b/2");
         let text = rec.text();
         assert!(text.contains("url 2 of 3"), "{text}");
+        assert_eq!(
+            text.matches("ytsumrizer  v2.0.2").count(),
+            3,
+            "the menu repaints before each link, like item 1: {text}"
+        );
         assert_eq!(config::get(&s, "run_mode"), None, "the mode is per run");
     }
 

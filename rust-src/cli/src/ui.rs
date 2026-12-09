@@ -130,7 +130,7 @@ pub fn direct_notice_lines(use_color: bool) -> Vec<String> {
     first.push_str(&blue(" take several urls"));
     vec![
         first,
-        blue("  from the clipboard, separated by commas or zeroes."),
+        blue("  from the clipboard, separated by spaces or commas."),
     ]
 }
 
@@ -173,13 +173,38 @@ pub fn sub_lang_lines(width: i64) -> Vec<String> {
 
 /// One numbered row of the multi-url list (FR-12): the url, or an error
 /// row when the entry holds no http(s) link. A wrong paste is kept in the
-/// list and marked, never dropped.
+/// list and marked, never dropped. A long link is cut to the box width so
+/// the row never wraps the screen.
 pub fn batch_row(n: i64, text: &str, use_color: bool) -> String {
     let url = clean_url(Some(text));
-    let head = c(use_color, A_GREY, &format!("  {n}  "));
+    let plain = format!("  {n}  ");
+    let head = c(use_color, A_GREY, &plain);
     match url {
-        Some(url) if !url.is_empty() => head + &url,
+        Some(url) if !url.is_empty() => {
+            let max = WIDTH - dwidth(&plain);
+            head + &fit_tail(&url, max)
+        }
         _ => head + &c(use_color, A_AMBER, "error in url"),
+    }
+}
+
+/// The per-run header of a url list: grey `url i of n`, the url plain,
+/// cut to the box width.
+pub fn url_head(i: usize, total: usize, url: &str, use_color: bool) -> String {
+    let plain = format!("  url {} of {}  ", i + 1, total);
+    let max = WIDTH - dwidth(&plain);
+    c(use_color, A_GREY, &plain) + &fit_tail(url, max)
+}
+
+/// `text` cut to `max` display columns; a cut keeps the start and ends
+/// with an ellipsis.
+fn fit_tail(text: &str, max: i64) -> String {
+    if dwidth(text) <= max {
+        text.to_string()
+    } else if max > 3 {
+        format!("{}...", cut_to_width(text, max - 3))
+    } else {
+        cut_to_width(text, max)
     }
 }
 
@@ -536,6 +561,24 @@ mod tests {
         assert_eq!(batch_row(3, "https://,,,", false), "  3  https://");
     }
 
+    /// A link longer than the box is cut to the box width, and the run
+    /// header keeps its prefix and fits too (FR-12, FR-24).
+    #[test]
+    fn url_rows_fit_the_box() {
+        let long = format!("https://youtu.be/{}", "a".repeat(120));
+        for row in [
+            batch_row(12, &long, false),
+            batch_row(1, &long, true),
+            url_head(11, 12, &long, false),
+            url_head(1, 2, &long, true),
+        ] {
+            assert!(dwidth(&strip_ansi(&row)) <= WIDTH, "row: {row:?}");
+            assert!(row.contains("..."), "cut row keeps the ellipsis: {row}");
+            assert!(strip_ansi(&row).starts_with("  "), "indent stays: {row:?}");
+        }
+        assert!(url_head(1, 2, "https://x/y", false).ends_with("https://x/y"));
+    }
+
     /// Rows recorded from the reference's pick_list with a stubbed
     /// read_esc, colored and plain (scratch probe, 2026-10-14).
     #[test]
@@ -657,7 +700,7 @@ mod tests {
             direct_notice_lines(false),
             vec![
                 "  direct downloads 's' 'a' 'v' '0' take several urls".to_string(),
-                "  from the clipboard, separated by commas or zeroes.".to_string(),
+                "  from the clipboard, separated by spaces or commas.".to_string(),
             ]
         );
         for line in direct_notice_lines(false) {
@@ -671,7 +714,7 @@ mod tests {
         );
         assert_eq!(
             colored[1],
-            "\x1b[38;5;117m  from the clipboard, separated by commas or zeroes.\x1b[0m"
+            "\x1b[38;5;117m  from the clipboard, separated by spaces or commas.\x1b[0m"
         );
     }
 

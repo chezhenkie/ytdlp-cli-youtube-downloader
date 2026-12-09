@@ -920,7 +920,7 @@ pub(super) fn section_menu(
             .iter()
             .all(|key| notice[0].contains(key))
         && notice[0].ends_with("several urls")
-        && notice[1] == "  from the clipboard, separated by commas or zeroes."
+        && notice[1] == "  from the clipboard, separated by spaces or commas."
         && notice.iter().all(|l| l.chars().count() as i64 <= ui::WIDTH);
     c.check(
         "notice names the four direct keys",
@@ -931,7 +931,7 @@ pub(super) fn section_menu(
         ]),
     );
 
-    // one clipboard paste feeds the direct keys: commas and standalone 0s
+    // one clipboard paste feeds the direct keys: commas and spaces
     // separate the urls, a 0 inside a token stays part of the url
     let pasted = args::split_urls("https://a/1, https://b/2 0 https://youtu.be/c0d");
     let split_ok = pasted
@@ -941,7 +941,7 @@ pub(super) fn section_menu(
             "https://youtu.be/c0d".to_string(),
         ];
     c.check(
-        "clipboard list splits on commas and zeroes",
+        "clipboard list splits on spaces and commas",
         split_ok,
         &got_list(&pasted),
     );
@@ -1719,8 +1719,7 @@ pub(super) fn section_batch(
     let text1 = capture4.text();
     // the batch screen, not the notice text: the mode line and the input
     // rules are painted only by paint_batch
-    let multi_screen =
-        text1.contains("empty line starts the downloads") && text1.contains("url 1:");
+    let multi_screen = text1.contains("spaces or commas separate") && text1.contains("url 1:");
     // python drove a fake `multi_url`; the real spread with zero entries
     // answers multi_url's own repaint(value True), so the screen content
     // and the non-repaint falseness carry the same pin natively

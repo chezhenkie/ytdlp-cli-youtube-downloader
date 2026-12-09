@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+#### All platforms
+
+* The url list instructions say what the split rule is: spaces or commas separate links. The batch screen line fits the box width, the notice under the box names the same separators, and a clipboard list repaints the menu before each link like menu row 1, so finished runs no longer stack up and scroll the screen away. Long links in the list and the `url i of n` header are cut to the box width.
+
 ## 2.15.1
 
 ### Changes

@@ -60,12 +60,10 @@ pub fn clean_url(text: Option<&str>) -> Option<String> {
 }
 
 /// Every http(s) url in a pasted list, cleaned and in paste order.
-/// Commas and newlines split the text and whitespace splits the rest, so
-/// `url1,url2 0 url3` and one url per line both answer three urls. A
-/// standalone `0` is dropped as a non-url token (`clean_url` wants an
-/// http scheme), while a `0` inside a token stays part of the url: a
-/// video id carries zeros, so only the whole-token form can look like a
-/// separator.
+/// Commas and whitespace split the text, so `url1,url2 url3` and one url
+/// per line both answer three urls. A non-url token such as a bare `0` is
+/// dropped (`clean_url` wants an http scheme), while a `0` inside a url
+/// stays part of it: a video id carries zeros.
 pub fn split_urls(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for chunk in text.split([',', '\n', '\r']) {
@@ -463,8 +461,11 @@ mod tests {
         );
     }
 
+    /// Commas, spaces and lines split the paste; a token that is not a
+    /// url (a bare 0 from an old habit) is dropped, and a 0 inside a link
+    /// stays part of it.
     #[test]
-    fn split_urls_takes_commas_zeroes_and_lines() {
+    fn split_urls_takes_commas_spaces_and_lines() {
         assert_eq!(
             split_urls("https://a/1, https://b/2 0 https://c/3"),
             strings(&["https://a/1", "https://b/2", "https://c/3"])
