@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.15.3
+
+### Fixes
+
+#### All platforms
+
+* A failed subtitle pass prints one line, `subtitles - could not download (video kept)`, instead of the old verdict plus a classified reason or the "yt-dlp wording not recognized" note. A pass that keeps subtitle files still lists the codes and the classified reason.
+
 ## 2.15.2
 
 ### Fixes
