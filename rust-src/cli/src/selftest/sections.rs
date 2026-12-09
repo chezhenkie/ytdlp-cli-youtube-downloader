@@ -387,7 +387,7 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
         &got_list(&a),
     );
 
-    // an absolute template suppresses -P and the work folder entirely
+    // an absolute template keeps the temp work folder and drops -P home
     config::set(
         &mut tmp,
         "filename_template",
@@ -395,13 +395,13 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
     );
     let a = argv_of(c, &tmp, url, ff_dir(), root, auto);
     c.check(
-        "absolute template -> no -P",
-        !a_contains(&a, "-P"),
+        "absolute template -> temp work folder",
+        a.join(" ").contains("temp:"),
         &got_list(&a),
     );
     c.check(
-        "absolute template -> no temp work folder",
-        !a.join(" ").contains("temp:"),
+        "absolute template -> no home -P",
+        !a.join(" ").contains("home:"),
         &got_list(&a),
     );
 
