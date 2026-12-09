@@ -8,11 +8,11 @@
 
 * The audit fixes. The Windows srtstripper is the 1.6.6 build linked against the static C runtime, so the strip step no longer needs the Visual C++ runtime; both Windows bundle jobs assert its import table. The release documents are gated before the archive is built: THIRD-PARTY-NOTICES.md names the five yt-dlp zips with their sha256, and the README and the setup's after-install text point at Settings > Apps or unins000.exe instead of a Start Menu uninstaller.
 * The updater takes the tree update whenever the resolved yt-dlp binary is the bundled one, even when a saved path names it, and a failed daily check records its stamp instead of retrying on every menu start.
-* The download and summary passes: an absolute filename template keeps its work folder on an escape, only descriptions written by the run are renamed, a stripper that exits 0 without its PASS line counts as a failure, Ctrl+C during the offered-track probe ends with rc -1, and a fresh subtitle is never reported as the saved file.
+* The download and summary passes: an absolute filename template sends its part files to the work folder, so an escape removes them; only descriptions written by the run are renamed, a stripper that exits 0 without its PASS line counts as a failure, Ctrl+C during the offered-track probe ends with rc -1, and a fresh subtitle is never reported as the saved file.
 * A pasted url is cut at the first control character before it reaches a painted row or the yt-dlp arguments.
 * `install.sh` refuses to replace a foreign `~/.local/bin/ytsumrizer`: it prints one line and exits 1 before the install tree is touched. The uninstall path keeps the same test.
 * Smaller fixes: a failed settings save leaves no settings.tmp, the Windows escape watcher is inert when stdin is not a terminal, the `--check` and `--update` help lines match what they do, the HTTP user agent is `ytsumrizer`, a selftest failure shows one pair of quotes, and the printable table is pinned by a digest test.
-* The menu, the keys, the settings schema (18 keys), the argument set and the bundled payload versions are unchanged.
+* The menu, the keys, the settings schema (18 keys) and the argument set are unchanged; the yt-dlp and ffmpeg payloads are unchanged, and the srtstripper moves to 1.6.6.
 
 ## 2.15.0
 
