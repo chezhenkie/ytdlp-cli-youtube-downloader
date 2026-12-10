@@ -954,10 +954,11 @@ fn retry_offered_tracks(
     {
         // a 429 from the previous try waits 1 s before the next spawn
         // (P28); a stop inside the pause ends the walk with no spawn
-        if index > 0 && rate_limited(&err) {
-            if let Some(kind) = pause_rate_limited(rt) {
-                return FallbackEnd::Stopped(kind);
-            }
+        if index > 0
+            && rate_limited(&err)
+            && let Some(kind) = pause_rate_limited(rt)
+        {
+            return FallbackEnd::Stopped(kind);
         }
         let line = match offer.lang.as_deref() {
             Some(lang) if primary_subtag(&code).as_deref() == Some(lang) => {
@@ -3528,7 +3529,7 @@ mod tests {
                     .unwrap()
                     .push((binary.to_string(), args.to_vec()));
                 let has = |needle: &str| args.iter().any(|a| a == needle);
-                let (stdout, stderr, rc, polls) = if has("--write-subs") {
+                let (stdout, stderr, _rc, polls) = if has("--write-subs") {
                     (
                         String::new(),
                         "ERROR: HTTP Error 429: Too Many Requests\n".to_string(),
@@ -3555,7 +3556,7 @@ mod tests {
             kill: Box::new(|_| {}),
             interrupted: Box::new(move || {
                 if after_first_spawn {
-                    seen2.lock().unwrap().len() >= 1
+                    !seen2.lock().unwrap().is_empty()
                 } else {
                     true
                 }
