@@ -29,7 +29,7 @@ Each step is a single session, show list of findings at end of step to user. Tri
 
 **0.** Audit pre-prep. Tasks before the workspace is ready for step 1: matching all documents to code, checking all documents for stale or erroneous claims, cleaning up the workspace, pruning git, and checking that everything is committed or pushed.
 
-**1.** Code-first pass. Read the code and scripts only. No handoff, no design docs, no spec, no changelog. This is deliberate: the point is to find what the code actually does before being told what it is supposed to do. Write the audit document with findings per component. Every finding names file and line, severity, and the reason it matters.
+**1.** Code-first pass. Read the code and scripts only. No handoff, no design docs, no spec, no changelog. This is deliberate: the point is to find what the code actually does before being told what it is supposed to do. Write the audit document with findings per component. Every finding names file and line, severity, and the reason it matters. An exposure finding also names who controls the input and the precondition its effect needs. A finding whose effect needs write access to the user's own config, temp, or install folders states that precondition in the finding; triage decides from it, not from the bare exposure.
 
 Artifact check: record the built binary's hash and PE subsystem. Every claim about console or GUI, service, startup or version is checked against the built artifact or a run; a source comment is not evidence.
 
@@ -37,8 +37,14 @@ Layer check: every wrapper, script, task, shim, legacy cleanup or generated file
 
 **2.** Document cross-check. Read the handoff, the docs, the specs, and the changelog. Compare every claim against the code and the artifact. Run every documented install and startup command in a scratch root and compare the generated files, tasks or units and processes. Append contradicting findings to the same audit document. A documented behavior the code does not implement is a finding, not a docs edit.
 
-**3.** Critical triage. Re-read the audit document against itself. Drop duplicates, merge related items, re-rank by severity and cost, and reject findings that do not survive the code. Write a second document containing only accepted items. Each item names an id, severity, the findings it closes, the change, the files touched, the test, live check or build check that proves it, the risk of doing it, and the decision.
-Every finding maps to exactly one item or gets one rejected line with the reason; the plan ends with a totals table that reconciles to the code document. The audit document stays as the record; the plan document is what gets executed.
+**3.** Critical triage. Re-read the audit document against itself. Drop duplicates, merge related items, and re-rank by severity and cost. Survival in the code is not acceptance: triage also rejects or records findings whose trigger is not reachable in normal use. Write a second document containing only accepted items. Each item names an id, severity, the findings it closes, who hits the trigger or the precondition it needs, the change, the files touched, the test, live check or build check that proves it, the risk of doing it, and the decision.
+Every finding maps to exactly one item, one rejected line, or one recorded-risk line; the plan ends with a totals table that reconciles to the code document. The audit document stays as the record; the plan document is what gets executed.
+
+Reject with one line when any of these holds:
+- The effect needs an attacker who already controls the input's location or channel: write access to the user's own config, temp, or install folders, or a response already authenticated by the transport and digest the product pins. The precondition is the compromise; hardening against it adds code without crossing a boundary, unless the item names a second, independent boundary.
+- No trigger is reachable without that precondition: a quoted line with no path from a caller, a dead surface, or an unreachable platform.
+- The fix cost (code, tests, and the surface they add) exceeds the effect at Low or Note severity. Record it as an accepted risk instead of an execution item.
+An accepted risk recorded for one finding governs the same trust boundary for every other finding: an item that presupposes the opposite trust model reconciles with the recorded decision or is rejected by it. Rejected means the finding does not survive scrutiny; recorded risk means it is real and deliberately not fixed. Do not mix the two lines.
 
 **4.** Execute the plan. One commit per item or per coherent group. After any change, rerun the checks that would fail if it regressed: tests, verifier, link check, health check. A change that touches a running system also needs the live check. Stop and report if a check fails; do not stack a second fix on an unverified one.
 
@@ -64,8 +70,8 @@ Keep both documents in the repository's audit folder, not on a desktop or in cha
 - Severity is fixed by effect, not feeling:
   - Critical: data loss, credential exposure, remote execution, or a silent wrong result on the main path.
   - High: a false documented guarantee, or a failure that needs manual repair. A false comment or design note that states a runtime property is a false documented guarantee.
-  - Medium: bounded wrong behavior, or an exposure with a precondition.
-  - Low: hygiene with no visible effect today.
+  - Medium: bounded wrong behavior, or an exposure with a precondition reachable in normal use. An exposure whose precondition is control of the input itself is not Medium.
+  - Low: hygiene with no visible effect today. Low and Note do not become execution items by default: triage names the visible effect or the cost break-even, or records the item as an accepted risk.
   - Note: a decision, risk or observation, not a defect.
 
 ## Session boundary
