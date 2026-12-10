@@ -156,10 +156,27 @@ fn safe_member_path(name: &str) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
+/// One zip member out: teed to `<out>.partial` and renamed onto the
+/// destination only after its full CRC-checked pass (P11, the rule
+/// the tar path already keeps), so a failed member removes its
+/// partial and leaves any previous destination bytes untouched.
 fn write_member<R: std::io::Read>(src: &mut R, out: &str) -> Result<(), String> {
-    let mut fh = std::fs::File::create(out).map_err(|e| e.to_string())?;
-    std::io::copy(src, &mut fh).map_err(|e| e.to_string())?;
-    fh.flush().map_err(|e| e.to_string())
+    let partial = format!("{out}.partial");
+    let copied = (|| -> Result<(), String> {
+        let mut fh = std::fs::File::create(&partial).map_err(|e| e.to_string())?;
+        std::io::copy(src, &mut fh).map_err(|e| e.to_string())?;
+        fh.flush().map_err(|e| e.to_string())
+    })();
+    match copied {
+        Ok(()) => pyfs::replace(&partial, out).map_err(|e| {
+            pyfs::remove_quiet(&partial);
+            e.to_string()
+        }),
+        Err(e) => {
+            pyfs::remove_quiet(&partial);
+            Err(e)
+        }
+    }
 }
 
 fn from_zip(blob: &str, binname: &str, out: &str, budget: u64) -> Result<Option<String>, String> {
@@ -620,6 +637,64 @@ mod tests {
             "{printed:?}"
         );
         assert_eq!(printed.len(), 2, "{printed:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// P11: a zip whose central directory is intact but whose member
+    /// data is corrupt (CRC fails mid-copy) leaves a pre-existing
+    /// destination byte-identical and no `.partial` behind, on both
+    /// the single-member and whole-tree paths.
+    #[test]
+    fn a_corrupt_zip_member_never_touches_the_destination() {
+        let dir = scratch("zip-corrupt");
+        let body = b"corrupt-me-please-0123456789";
+        let mut bytes = zip_with(&[("x/bin/ffmpeg", body), ("yt-dlp.exe", body)]);
+        let at = bytes
+            .windows(body.len())
+            .position(|w| w == body)
+            .expect("the stored member bytes are in the blob");
+        bytes[at] = b'X';
+        let blob = format!("{dir}/corrupt.zip");
+        std::fs::write(&blob, &bytes).unwrap();
+
+        // single-member path
+        let (sink, lines) = recording();
+        let out_dir = format!("{dir}/out-one");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        let dest = format!("{out_dir}/ffmpeg");
+        std::fs::write(&dest, b"previous bytes").unwrap();
+        assert_eq!(
+            extract_member(&blob, "zip", "ffmpeg", &out_dir, &sink),
+            None
+        );
+        assert_eq!(std::fs::read(&dest).unwrap(), b"previous bytes");
+        assert_eq!(
+            std::fs::read_dir(&out_dir).unwrap().count(),
+            1,
+            "no partial behind: {:?}",
+            lines.lock().unwrap()
+        );
+        assert_eq!(lines.lock().unwrap().len(), 1, "the unreadable line");
+
+        // whole-tree path
+        let tree_dir = format!("{dir}/out-tree");
+        std::fs::create_dir_all(&tree_dir).unwrap();
+        std::fs::write(format!("{tree_dir}/yt-dlp.exe"), b"previous tree").unwrap();
+        let err = extract_zip_all(&blob, &tree_dir).unwrap_err();
+        assert!(!err.is_empty(), "the corrupt member is named");
+        assert_eq!(
+            std::fs::read(format!("{tree_dir}/yt-dlp.exe")).unwrap(),
+            b"previous tree"
+        );
+        let names: Vec<String> = std::fs::read_dir(&tree_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().all(|n| !n.ends_with(".partial")),
+            "no partial behind: {names:?}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
