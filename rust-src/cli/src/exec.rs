@@ -394,6 +394,34 @@ fn destination_title(body: &str) -> Option<String> {
     }
 }
 
+/// Receive one pump completion by `deadline` (P27): the send is the
+/// pump thread's last act, so receiving it joins the thread without
+/// holding its handle.
+fn recv_before<T>(rx: &mpsc::Receiver<T>, deadline: std::time::Instant) -> Option<T> {
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    if remaining.is_zero() {
+        None
+    } else {
+        rx.recv_timeout(remaining).ok()
+    }
+}
+
+/// Await both pump completions under one shared deadline instead of
+/// two sequential waits (P27). A pipe held open past the deadline -
+/// a grandchild inheriting stdout after the kill - answers empty
+/// results and the run still returns within the bound.
+fn drain_pumps(
+    out_rx: &mpsc::Receiver<Vec<String>>,
+    err_rx: &mpsc::Receiver<Vec<String>>,
+    timeout: Duration,
+) -> (Vec<String>, Vec<String>) {
+    let deadline = std::time::Instant::now() + timeout;
+    (
+        recv_before(out_rx, deadline).unwrap_or_default(),
+        recv_before(err_rx, deadline).unwrap_or_default(),
+    )
+}
+
 /// `run_download(binary, opts, stage)`: run yt-dlp with no input; escape
 /// stops it and the caller cleans partials. stdout is piped so
 /// `[download]` progress lines feed the stage line, subtitle write lines
@@ -505,13 +533,19 @@ pub fn run_download(
     };
     drop(watch);
     match finish {
-        Finish::Stopped => (-1, true, String::new(), Vec::new()),
-        Finish::Cancelled => (-1, false, "cancelled".to_string(), Vec::new()),
+        Finish::Stopped => {
+            // join the pumps through their completion sends (P27)
+            let _ = drain_pumps(&out_rx, &err_rx, Duration::from_millis(2000));
+            (-1, true, String::new(), Vec::new())
+        }
+        Finish::Cancelled => {
+            let _ = drain_pumps(&out_rx, &err_rx, Duration::from_millis(2000));
+            (-1, false, "cancelled".to_string(), Vec::new())
+        }
         Finish::Rc(rc) => {
-            // python joins each pump with a 2.0 s timeout
-            let timeout = Duration::from_millis(2000);
-            let sub_codes = out_rx.recv_timeout(timeout).unwrap_or_default();
-            let tail = err_rx.recv_timeout(timeout).unwrap_or_default();
+            // python joins each pump with a 2.0 s timeout; the two
+            // completions share that one bound now (P27)
+            let (sub_codes, tail) = drain_pumps(&out_rx, &err_rx, Duration::from_millis(2000));
             let mut err = String::new();
             for line in tail.iter().rev() {
                 if line.contains("ERROR") || line.to_lowercase().contains("error") {
@@ -706,6 +740,7 @@ fn probe_offered_tracks(binary: &str, url: &str, rt: &mut RunRt) -> OfferProbe {
         }
         let _ = tx.send(lines);
     });
+    let (err_tx, err_rx) = mpsc::channel::<()>();
     std::thread::spawn(move || {
         let mut reader = stderr;
         let mut sink: Vec<u8> = Vec::new();
@@ -721,6 +756,7 @@ fn probe_offered_tracks(binary: &str, url: &str, rt: &mut RunRt) -> OfferProbe {
                 }
             }
         }
+        let _ = err_tx.send(());
     });
     let mut watch = (rt.watch)();
     let stop = loop {
@@ -738,12 +774,16 @@ fn probe_offered_tracks(binary: &str, url: &str, rt: &mut RunRt) -> OfferProbe {
         (rt.sleep_frame)();
     };
     drop(watch);
+    // Both reader threads are joined through their completion sends
+    // under one shared bound, on the stop return and on exit (P27).
+    let deadline = std::time::Instant::now() + Duration::from_millis(2000);
     if let Some(kind) = stop {
+        let _ = recv_before(&rx, deadline);
+        let _ = recv_before(&err_rx, deadline);
         return OfferProbe::Stopped(kind);
     }
-    let lines = rx
-        .recv_timeout(Duration::from_millis(2000))
-        .unwrap_or_default();
+    let lines = recv_before(&rx, deadline).unwrap_or_default();
+    let _ = recv_before(&err_rx, deadline);
     let Some(first) = lines.first() else {
         return OfferProbe::Missing;
     };
@@ -2417,6 +2457,97 @@ mod tests {
         // the Destination line feeds the title line, not the progress line
         assert_eq!(stage.title().as_deref(), Some("video"));
         assert_eq!(kill_count.get(), 0);
+    }
+
+    /// P27: both pump completions are awaited under one deadline;
+    /// prompt senders answer their values, held senders answer empty
+    /// within the bound instead of a second sequential wait.
+    #[test]
+    fn drain_pumps_awaits_both_completions_under_one_deadline() {
+        let (out_tx, out_rx) = mpsc::channel::<Vec<String>>();
+        let (err_tx, err_rx) = mpsc::channel::<Vec<String>>();
+        out_tx.send(vec!["en".to_string()]).unwrap();
+        err_tx.send(vec!["tail".to_string()]).unwrap();
+        let (codes, tail) = drain_pumps(&out_rx, &err_rx, Duration::from_millis(50));
+        assert_eq!(codes, vec!["en".to_string()]);
+        assert_eq!(tail, vec!["tail".to_string()]);
+
+        let (out_tx, out_rx) = mpsc::channel::<Vec<String>>();
+        let (err_tx, err_rx) = mpsc::channel::<Vec<String>>();
+        let started = std::time::Instant::now();
+        let (codes, tail) = drain_pumps(&out_rx, &err_rx, Duration::from_millis(50));
+        assert!(codes.is_empty() && tail.is_empty());
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "one shared 50 ms bound, not two"
+        );
+        drop((out_tx, err_tx));
+    }
+
+    /// A reader held open past the kill (a grandchild inheriting the
+    /// pipe): fill_buf blocks until the test releases it.
+    struct HeldReader(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl std::io::Read for HeldReader {
+        fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+            while !self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Ok(0)
+        }
+    }
+
+    impl std::io::BufRead for HeldReader {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            while !self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Ok(&[])
+        }
+
+        fn consume(&mut self, _amt: usize) {}
+    }
+
+    /// P27: a stopped run joins its pumps through the completion
+    /// signal and still returns within the bound when a pipe is held
+    /// open; the kill ran exactly once.
+    #[test]
+    fn a_stopped_run_returns_within_the_bound_with_a_held_pipe() {
+        let released = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let out_rel = released.clone();
+        let err_rel = released.clone();
+        let kill_count = std::rc::Rc::new(std::cell::Cell::new(0));
+        let kills = kill_count.clone();
+        let mut rt = RunRt {
+            spawn: Box::new(move |_binary, _opts| {
+                Ok(Spawned {
+                    stdout: Box::new(HeldReader(out_rel.clone())),
+                    stderr: Box::new(HeldReader(err_rel.clone())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![None].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(move || {
+                Box::new(ScriptedWatch {
+                    hits: vec![true].into(),
+                }) as Box<dyn EscapeWatch>
+            }),
+            kill: Box::new(move |_child| kills.set(kills.get() + 1)),
+            interrupted: Box::new(move || false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let started = std::time::Instant::now();
+        let (rc, stopped, _err, _codes) = run_download("yt-dlp", &[], None, false, &mut rt);
+        let elapsed = started.elapsed();
+        released.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!((rc, stopped), (-1, true));
+        assert_eq!(kill_count.get(), 1, "the kill ran exactly once");
+        assert!(
+            elapsed < Duration::from_secs(6),
+            "returned within the pump bound despite the held pipe: {elapsed:?}"
+        );
     }
 
     /// P03: one 5 MiB single line is kept to the pump cap, and the
