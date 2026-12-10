@@ -39,6 +39,12 @@ pub const FORCED_TIMEOUT: u64 = 60;
 /// The read block python's `http_file` streams with (`1 << 16`).
 const CHUNK: usize = 1 << 16;
 
+/// The download byte budget (P10): a transfer past 512 MiB aborts
+/// mid-stream, removes its `.part` and answers an error naming the
+/// budget - far above the largest current asset (the 63 MiB linux
+/// tar), and it bounds disk before any digest verdict.
+pub const FILE_BUDGET: u64 = 512 << 20;
+
 /// The metadata text ceiling: release bodies and checksum pages are
 /// small documents, and `http_text` answers have no digest gate, so a
 /// larger response is refused instead of buffered (native-only guard).
@@ -132,7 +138,22 @@ impl HttpRt for UreqHttp {
         url: &str,
         dest: &str,
         timeout: u64,
+        live: Option<&mut dyn FnMut(&str)>,
+    ) -> Result<FileOutcome, String> {
+        self.file_within(url, dest, timeout, live, FILE_BUDGET)
+    }
+}
+
+impl UreqHttp {
+    /// `file` with the byte budget injected, so tests scale it down
+    /// instead of serving half a gibibyte (P10).
+    fn file_within(
+        &mut self,
+        url: &str,
+        dest: &str,
+        timeout: u64,
         mut live: Option<&mut dyn FnMut(&str)>,
+        budget: u64,
     ) -> Result<FileOutcome, String> {
         let mut res = self.get(url, timeout)?;
         let final_url = res.get_uri().to_string();
@@ -144,24 +165,41 @@ impl HttpRt for UreqHttp {
         let mut reader = res.body_mut().as_reader();
         let mut buf = vec![0u8; CHUNK];
         let mut got: i64 = 0;
+        let mut failed: Option<String> = None;
         loop {
-            let read = reader.read(&mut buf).map_err(|e| e.to_string())?;
-            if read == 0 {
-                break;
-            }
-            fh.write_all(&buf[..read]).map_err(|e| e.to_string())?;
-            got += read as i64;
-            if let Some(report) = live.as_deref_mut()
-                && total > 0
-            {
-                report(&format!(
-                    "downloading ffmpeg - {:.0} / {:.0} MB",
-                    got as f64 / 1048576.0,
-                    total as f64 / 1048576.0
-                ));
+            match reader.read(&mut buf) {
+                Err(e) => {
+                    failed = Some(e.to_string());
+                    break;
+                }
+                Ok(0) => break,
+                Ok(read) => {
+                    if got + read as i64 > budget as i64 {
+                        failed = Some(format!("download exceeds the {budget}-byte budget"));
+                        break;
+                    }
+                    if let Err(e) = fh.write_all(&buf[..read]) {
+                        failed = Some(e.to_string());
+                        break;
+                    }
+                    got += read as i64;
+                    if let Some(report) = live.as_deref_mut()
+                        && total > 0
+                    {
+                        report(&format!(
+                            "downloading ffmpeg - {:.0} / {:.0} MB",
+                            got as f64 / 1048576.0,
+                            total as f64 / 1048576.0
+                        ));
+                    }
+                }
             }
         }
         drop(fh);
+        if let Some(e) = failed {
+            pyfs::remove_quiet(&part);
+            return Err(e);
+        }
         pyfs::replace(&part, dest).map_err(|e| e.to_string())?;
         Ok(FileOutcome {
             bytes: got,
@@ -531,6 +569,35 @@ mod tests {
                 Some("downloading ffmpeg - 4 / 4 MB")
             );
             assert_eq!(std::fs::read(&dest).unwrap().len(), 3_670_016);
+            std::fs::remove_dir_all(&dir).unwrap();
+        });
+    }
+
+    /// P10: a body larger than the (test-scaled) budget aborts
+    /// mid-download naming the budget, and leaves no `.part` behind.
+    #[test]
+    fn a_download_past_the_byte_budget_aborts_and_removes_the_part() {
+        env_test(|| {
+            let payload = "x".repeat(200_000);
+            let (port, server) = one_shot(ok_response(&payload).into_bytes());
+            let dir = scratch("file-budget");
+            let dest = format!("{dir}/blob");
+            let mut http = UreqHttp::new();
+            let err = http
+                .file_within(
+                    &format!("http://127.0.0.1:{port}/blob"),
+                    &dest,
+                    DL_TIMEOUT,
+                    None,
+                    65_536,
+                )
+                .unwrap_err();
+            // the server may lose the race against the abort; its
+            // thread outcome is not the assertion
+            let _ = server.join();
+            assert_eq!(err, "download exceeds the 65536-byte budget");
+            assert!(!std::path::Path::new(&dest).exists());
+            assert!(!std::path::Path::new(&format!("{dest}.part")).exists());
             std::fs::remove_dir_all(&dir).unwrap();
         });
     }

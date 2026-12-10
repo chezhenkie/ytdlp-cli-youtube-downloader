@@ -23,6 +23,16 @@ use crate::pyfs;
 use crate::resolve::py_path_join;
 use crate::tty::{self, SharedSink};
 
+/// The extraction byte budget (P10): summed member sizes past 2 GiB
+/// refuse before writing (zip central directory), and a tar member
+/// streaming past it aborts - far above every shipped payload, and it
+/// bounds disk before the digest verdicts that follow extraction.
+pub const EXTRACT_BUDGET: u64 = 2 << 30;
+
+fn over_budget(budget: u64) -> String {
+    format!("archive exceeds the {budget}-byte budget")
+}
+
 /// `extract_member(blob, how, binname, outdir)`: write the member whose
 /// last path component is `binname` into `outdir`, or None with
 /// python's two possible reasons printed.
@@ -33,11 +43,24 @@ pub fn extract_member(
     outdir: &str,
     sink: &SharedSink,
 ) -> Option<String> {
+    extract_member_within(blob, how, binname, outdir, sink, EXTRACT_BUDGET)
+}
+
+/// `extract_member` with the byte budget injected, so tests scale it
+/// down instead of building a 2 GiB fixture (P10).
+fn extract_member_within(
+    blob: &str,
+    how: &str,
+    binname: &str,
+    outdir: &str,
+    sink: &SharedSink,
+    budget: u64,
+) -> Option<String> {
     let out = py_path_join(outdir, binname);
     let result = match how {
-        "zip" => from_zip(blob, binname, &out),
-        "tar.xz" => from_tar_xz(blob, binname, &out),
-        "tar.gz" => from_tar_gz(blob, binname, &out),
+        "zip" => from_zip(blob, binname, &out, budget),
+        "tar.xz" => from_tar_xz(blob, binname, &out, budget),
+        "tar.gz" => from_tar_gz(blob, binname, &out, budget),
         // python's `else: return None` inside the try: no message here,
         // the caller decides what a missing member means
         _ => return None,
@@ -69,14 +92,26 @@ fn member_hit(name: &str, binname: &str) -> bool {
 /// backslash, or holds a `.`/`..`/empty component is refused - no
 /// zip-slip surface.
 pub fn extract_zip_all(blob: &str, dest: &str) -> Result<(), String> {
+    extract_zip_all_within(blob, dest, EXTRACT_BUDGET)
+}
+
+/// `extract_zip_all` with the byte budget injected (P10): the summed
+/// member sizes from the central directory refuse before anything is
+/// written, so tests scale the budget instead of the fixture.
+fn extract_zip_all_within(blob: &str, dest: &str, budget: u64) -> Result<(), String> {
     let file = std::fs::File::open(blob).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
     let mut plan: Vec<(usize, String, bool)> = Vec::new();
+    let mut total: u64 = 0;
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(|e| e.to_string())?;
         // zip 9: name() is a Result; a name that cannot be decoded is
         // refused like any unsafe one
         let name = entry.name().map_err(|e| e.to_string())?;
+        total = total.saturating_add(entry.size());
+        if total > budget {
+            return Err(over_budget(budget));
+        }
         plan.push((index, safe_member_path(&name)?, entry.is_dir()));
     }
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
@@ -127,7 +162,7 @@ fn write_member<R: std::io::Read>(src: &mut R, out: &str) -> Result<(), String> 
     fh.flush().map_err(|e| e.to_string())
 }
 
-fn from_zip(blob: &str, binname: &str, out: &str) -> Result<Option<String>, String> {
+fn from_zip(blob: &str, binname: &str, out: &str, budget: u64) -> Result<Option<String>, String> {
     let file = std::fs::File::open(blob).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
     // the central directory first (python's namelist()), so a truncated
@@ -149,11 +184,19 @@ fn from_zip(blob: &str, binname: &str, out: &str) -> Result<Option<String>, Stri
         return Ok(None);
     };
     let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+    if entry.size() > budget {
+        return Err(over_budget(budget));
+    }
     write_member(&mut entry, out)?;
     Ok(Some(out.to_string()))
 }
 
-fn from_tar_xz(blob: &str, binname: &str, out: &str) -> Result<Option<String>, String> {
+fn from_tar_xz(
+    blob: &str,
+    binname: &str,
+    out: &str,
+    budget: u64,
+) -> Result<Option<String>, String> {
     from_tar(
         || {
             let file = std::fs::File::open(blob).map_err(|e| e.to_string())?;
@@ -161,12 +204,18 @@ fn from_tar_xz(blob: &str, binname: &str, out: &str) -> Result<Option<String>, S
         },
         binname,
         out,
+        budget,
     )
 }
 
 /// The cli bundles are gzipped tars (`tar -czf` in bundles.yml), so the
 /// self-update reads `.tar.gz` beside the provider `.tar.xz` path.
-fn from_tar_gz(blob: &str, binname: &str, out: &str) -> Result<Option<String>, String> {
+fn from_tar_gz(
+    blob: &str,
+    binname: &str,
+    out: &str,
+    budget: u64,
+) -> Result<Option<String>, String> {
     from_tar(
         || {
             let file = std::fs::File::open(blob).map_err(|e| e.to_string())?;
@@ -174,6 +223,7 @@ fn from_tar_gz(blob: &str, binname: &str, out: &str) -> Result<Option<String>, S
         },
         binname,
         out,
+        budget,
     )
 }
 
@@ -186,6 +236,7 @@ fn from_tar<R: std::io::Read>(
     open: impl Fn() -> Result<R, String>,
     binname: &str,
     out: &str,
+    budget: u64,
 ) -> Result<Option<String>, String> {
     let partial = format!("{out}.partial");
     let mut hit = false;
@@ -202,7 +253,24 @@ fn from_tar<R: std::io::Read>(
             if !hit && is_file && name.rsplit(|b| *b == b'/').next() == Some(binname.as_bytes()) {
                 hit = true;
                 let mut fh = std::fs::File::create(&partial).map_err(|e| e.to_string())?;
-                std::io::copy(&mut entry, &mut fh).map_err(|e| e.to_string())?;
+                // streaming budget (P10): past it the pass fails and
+                // the partial is removed by the caller below
+                use std::io::Read as _;
+                let mut written: u64 = 0;
+                let mut chunk = [0u8; 65536];
+                loop {
+                    match entry.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            written += n as u64;
+                            if written > budget {
+                                return Err(over_budget(budget));
+                            }
+                            fh.write_all(&chunk[..n]).map_err(|e| e.to_string())?;
+                        }
+                        Err(e) => return Err(e.to_string()),
+                    }
+                }
                 fh.flush().map_err(|e| e.to_string())?;
             }
         }
@@ -492,6 +560,66 @@ mod tests {
             assert!(err.starts_with("refused member name: "), "{name}: {err}");
             assert!(!std::path::Path::new(&out_dir).exists(), "{name}: wrote");
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// P10: a zip whose central directory sums past the (scaled)
+    /// budget is refused before anything is written.
+    #[test]
+    fn zip_all_past_the_budget_is_refused_before_writing() {
+        let dir = scratch("zip-budget");
+        let blob = format!("{dir}/archive.zip");
+        let bytes = zip_with(&[("a.bin", b"01234567"), ("b.bin", b"01234567")]);
+        std::fs::write(&blob, &bytes).unwrap();
+        let out_dir = format!("{dir}/out");
+        let err = extract_zip_all_within(&blob, &out_dir, 10).unwrap_err();
+        assert_eq!(err, "archive exceeds the 10-byte budget");
+        assert!(!std::path::Path::new(&out_dir).exists(), "nothing written");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// P10: the single-member paths enforce the same budget - zip by
+    /// its declared size, tar by its streamed count - and leave
+    /// nothing behind.
+    #[test]
+    fn a_member_past_the_budget_is_refused_and_writes_nothing() {
+        let dir = scratch("member-budget");
+        let (sink, lines) = recording();
+        let zip_blob = format!("{dir}/a.zip");
+        std::fs::write(
+            &zip_blob,
+            zip_with(&[("x/bin/ffmpeg", b"01234567890123456789")]),
+        )
+        .unwrap();
+        let out_dir = format!("{dir}/out-zip");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        assert_eq!(
+            extract_member_within(&zip_blob, "zip", "ffmpeg", &out_dir, &sink, 10),
+            None
+        );
+        assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0);
+
+        let tar_blob = format!("{dir}/a.tar.gz");
+        std::fs::write(
+            &tar_blob,
+            tar_gz_with(&[("x/bin/ffmpeg", b"01234567890123456789")]),
+        )
+        .unwrap();
+        let out_dir = format!("{dir}/out-tar");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        assert_eq!(
+            extract_member_within(&tar_blob, "tar.gz", "ffmpeg", &out_dir, &sink, 10),
+            None
+        );
+        assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0);
+        let printed = lines.lock().unwrap().clone();
+        assert!(
+            printed
+                .iter()
+                .all(|l| l.contains("archive exceeds the 10-byte budget")),
+            "{printed:?}"
+        );
+        assert_eq!(printed.len(), 2, "{printed:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
