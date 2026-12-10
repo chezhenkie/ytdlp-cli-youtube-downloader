@@ -80,8 +80,15 @@ case $(uname -m) in
 	*) die "no bundle for $(uname -m) - releases carry Linux x86_64 and arm64 builds" ;;
 esac
 flavour=
-if { command -v ldd >/dev/null 2>&1 && ldd --version 2>&1 | grep -qi musl; } \
-	|| ls /lib/ld-musl-*.so.1 >/dev/null 2>&1; then
+musl=
+if command -v ldd >/dev/null 2>&1; then
+	if ldd --version 2>&1 | grep -qi musl; then
+		musl=yes
+	elif ldd --version 2>&1 | grep -qi glibc; then
+		musl=no
+	fi
+fi
+if [ "$musl" = yes ] || { [ "$musl" != no ] && ls /lib/ld-musl-*.so.1 >/dev/null 2>&1; }; then
 	flavour=-musl
 fi
 command -v curl >/dev/null 2>&1 || die "curl is required"
