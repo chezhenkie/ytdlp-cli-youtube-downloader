@@ -49,6 +49,8 @@ Output goes to `ytsumrizer-downloads` on the desktop when a desktop folder is kn
 | 13 | auto update | on, daily check |
 | 14 | quit | |
 
+An agent can do the summary run for you. Ask with `@ytsumrizer` plus one or more YouTube links, and the agent downloads the subtitles, strips them, writes a markdown summary per video, converts each summary to html and cleans up its downloads. The prerequisite is an installed ytsumrizer whose Windows bundle carries `resources/foton-md-html-converter-x64.exe`, the converter the conversion step runs.
+
 ## Install
 
 ### Windows
@@ -71,13 +73,39 @@ curl -fsSL https://raw.githubusercontent.com/chezhenkie/ytsumrizer/main/install.
 
 It fetches the newest release, checks the digest, unpacks to `~/.local/share/ytsumrizer` and links `~/.local/bin/ytsumrizer`. Nothing runs as root. `sh -s -- --version <tag>` pins a release from v2.15.0 on (older tags carry the ytdlp-cli asset names) and `sh -s -- --uninstall` removes the tree and the link. On musl systems the script takes the musl bundle; `apk add yt-dlp` provides yt-dlp, ffmpeg and the JS runtime.
 
+### Agent skill
+
+The skill is the `agent-skill` folder in this repository. Clone the repository and copy `agent-skill` into the skills path of your agent as `ytsumrizer`:
+
+```sh
+git clone https://github.com/chezhenkie/ytsumrizer.git
+```
+
+| Agent | All projects | One project |
+|---|---|---|
+| OpenCode | `~/.config/opencode/skills` | `.opencode/skills` |
+| Codex | `~/.agents/skills` | `.agents/skills` |
+| Pi | `~/.pi/agent/skills` | `.pi/skills` |
+| OMP | `~/.omp/agent/skills` | `.omp/skills` |
+
+In the clone the source is `ytsumrizer/agent-skill`. The folder name must match the `name` field in `SKILL.md`. Restart the agent if the skill does not appear.
+
+| Agent | Invocation |
+|---|---|
+| OpenCode | `@ytsumrizer` |
+| Codex | `$ytsumrizer` |
+| Pi | `/skill:ytsumrizer` |
+| OMP | `/skill:ytsumrizer` |
+
+Example request: `@ytsumrizer https://youtu.be/xxxx`
+
 ## Bundles
 
 | Platform | File | Contents |
 |---|---|---|
-| Windows x64 | `ytsumrizer-<ver>-windows.zip` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
-| Windows x64 installer | `ytsumrizer-<ver>-windows-setup.exe` | the same payload, per-user install and PATH entry |
-| Windows arm64 | `ytsumrizer-<ver>-windows-arm64.zip` | arm64 cli, yt-dlp and srt stripper, x64 ffmpeg |
+| Windows x64 | `ytsumrizer-<ver>-windows.zip` | cli, yt-dlp with its runtime, ffmpeg, srt stripper, converter |
+| Windows x64 installer | `ytsumrizer-<ver>-windows-setup.exe` | the same payload, per-user install and PATH entry, converter included |
+| Windows arm64 | `ytsumrizer-<ver>-windows-arm64.zip` | arm64 cli, yt-dlp and srt stripper, x64 ffmpeg and x64 converter |
 | Linux x64 | `ytsumrizer-<ver>-linux.tar.gz` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
 | Linux arm64 | `ytsumrizer-<ver>-linux-arm64.tar.gz` | the same payload, arm64 builds |
 | Linux x64, musl | `ytsumrizer-<ver>-linux-musl.tar.gz` | cli and srt stripper; yt-dlp and ffmpeg from apk |
@@ -103,7 +131,7 @@ GPL-2.0.txt
 GPL-3.0.txt
 ```
 
-`ytsumrizer.exe` is the program. `config/settings.json` is not in the bundle; the first run creates it beside the program with the menu defaults. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle. The Windows, Linux glibc and macOS bundles also carry `README.md`, `CHANGELOG.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `GPL-2.0.txt` and `GPL-3.0.txt` beside the program (macOS also carries `uninstall-macos.sh`); the musl bundles carry the four documents without the GPL texts. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
+`ytsumrizer.exe` is the program. `config/settings.json` is not in the bundle; the first run creates it beside the program with the menu defaults. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle and, in the Windows bundles during development, the converter (`foton-md-html-converter-x64.exe`) beside them. The Windows, Linux glibc and macOS bundles also carry `README.md`, `CHANGELOG.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `GPL-2.0.txt` and `GPL-3.0.txt` beside the program (macOS also carries `uninstall-macos.sh`); the musl bundles carry the four documents without the GPL texts. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
 
 `bin/_internal` is the Python runtime yt-dlp runs on: the interpreter, its standard library, certificates and the modules it imports. yt-dlp is a Python program, so its official build ships that runtime beside the launcher; the installer or archive installs it once, and yt-dlp starts from it directly. It is private to this folder and must stay beside the launcher: nothing is installed system-wide, no background process runs, and removing the folder removes all of it.
 
@@ -122,6 +150,8 @@ The interactive process flow is published at [chezhenkie.github.io/ytsumrizer](h
 - Subtitles are requested in the configured language. When YouTube serves another track instead, the pass tries the offered tracks and reports each try; a translated caption request can be refused with HTTP 429.
 - Merging containers and converting subtitles to srt need ffmpeg. Every Windows, Linux glibc and macOS bundle carries it.
 - The work folder is `.ytsumrizer-tmp` under the output folder. It is removed when the run ends, so a large download needs the disk space and a writable output folder.
+- The converter is the Windows x86_64 build during development. Only the Windows bundles carry it, so the agent skill conversion step reports the converter not found on Linux and macOS installs.
+- `--update` and the tree updater do not refresh `resources/`. The converter changes only when a bundle is reinstalled.
 
 ## Checksums
 
@@ -135,7 +165,8 @@ The bundled yt-dlp is the official onedir build for the platform. The bundled ff
 |---|---|
 | `README.md` | This page |
 | `install.sh` | Linux installer, served from the main branch |
-| `resources/` | Menu capture and process-flow image |
+| `agent-skill/SKILL.md` | Agent skill: trigger, workflow, summary rules and hard rules |
+| `resources/` | Menu capture and process-flow image; the Windows bundles also carry `resources/foton-md-html-converter-x64.exe` there |
 | `requirements.md` | What a machine needs to run a release bundle |
 | `specsheet/` | Binding specification, starting at `00-overview.md` |
 | `rust-src/` | Rust workspace, the cli and its tests |
