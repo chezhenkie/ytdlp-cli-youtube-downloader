@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.16.1
+
+### Changes
+
+#### All platforms
+
+* The per-platform converter pin. Every bundle now carries its platform foton-md-html-converter v1.9.0 build in `resources/`: Windows arm64 native instead of the x64 build under emulation, Linux and macOS bundles with their own builds, and the static linux builds in the musl bundles, so `--mdconvert` works on every platform. The menu, the settings schema (18 keys) and the packaged selftest (186 checks) are unchanged. An install updated in place keeps its old `resources/` until the bundle is reinstalled over it; `--update` still does not refresh `resources/`.
+
 ## 2.16.0
 
 ### Changes
