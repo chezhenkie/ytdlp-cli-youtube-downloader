@@ -261,6 +261,15 @@ fn release_from_root(root: &Json, asset: Option<&str>) -> Result<Release, String
 /// platforms, where overwriting a running image is not. Returns
 /// `(ok, message)` like python.
 pub fn install_cli(ctx: &mut UpdateCtx, staged: &str) -> (bool, String) {
+    let mut replace = pyfs::replace;
+    install_cli_with(ctx, staged, &mut replace)
+}
+
+fn install_cli_with(
+    ctx: &mut UpdateCtx,
+    staged: &str,
+    replace: &mut dyn FnMut(&str, &str) -> std::io::Result<()>,
+) -> (bool, String) {
     let target = ctx.self_path.to_string();
     let selftest = (ctx.selftest)(staged);
     if selftest != 0 {
@@ -273,7 +282,7 @@ pub fn install_cli(ctx: &mut UpdateCtx, staged: &str) -> (bool, String) {
     let old = pyfs::with_suffix(&target, ".old");
     // a leftover .old from an earlier run must not block the rename
     pyfs::remove_quiet(&old);
-    if let Err(e) = pyfs::replace(&target, &old) {
+    if let Err(e) = replace(&target, &old) {
         pyfs::remove_quiet(staged);
         return (
             false,
@@ -283,17 +292,24 @@ pub fn install_cli(ctx: &mut UpdateCtx, staged: &str) -> (bool, String) {
             ),
         );
     }
-    if let Err(e) = pyfs::replace(staged, &target) {
-        // put the working image back before reporting
-        let _ = pyfs::replace(&old, &target);
-        pyfs::remove_quiet(staged);
-        return (
-            false,
-            format!(
+    if let Err(e) = replace(staged, &target) {
+        // put the working image back before reporting; a failed restore
+        // is reported too and leaves the .old copy where manual repair
+        // can still reach it
+        let message = match replace(&old, &target) {
+            Ok(()) => format!(
                 "could not place the new file: {}",
                 ascii_safe(&e.to_string())
             ),
-        );
+            Err(restore) => format!(
+                "could not place the new file: {}; could not restore the previous image: {} (kept at {})",
+                ascii_safe(&e.to_string()),
+                ascii_safe(&restore.to_string()),
+                ascii_safe(&old)
+            ),
+        };
+        pyfs::remove_quiet(staged);
+        return (false, message);
     }
     (true, target)
 }
@@ -303,8 +319,13 @@ pub fn install_cli(ctx: &mut UpdateCtx, staged: &str) -> (bool, String) {
 /// the native image removes its predecessor on the next successful
 /// start, which is also when a half-finished install would finally be
 /// noticed. Best effort and silent, like python's `unlink` in a
-/// `try`.
+/// `try`. A missing image at `self_path` means the placement was
+/// never verified (a failed restore), so the `.old` copy stays: it is
+/// the only working image left.
 pub fn remove_previous_image(self_path: &str) {
+    if !std::path::Path::new(self_path).is_file() {
+        return;
+    }
     pyfs::remove_quiet(&pyfs::with_suffix(self_path, ".old"));
 }
 
@@ -626,6 +647,38 @@ fn swap_payload(
     staged_exe: &str,
     staged_internal: &str,
 ) -> Result<(), String> {
+    let mut replace = pyfs::replace;
+    swap_payload_with(
+        binary,
+        internal_target,
+        staged_exe,
+        staged_internal,
+        &mut replace,
+    )
+}
+
+/// Restore each `(old, target)` pair; a failed rename leaves its `.old`
+/// copy in place and is named in the returned failures.
+fn restore_previous(
+    replace: &mut dyn FnMut(&str, &str) -> std::io::Result<()>,
+    pairs: &[(&str, &str)],
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    for &(old, target) in pairs {
+        if let Err(e) = replace(old, target) {
+            failures.push(format!("could not restore {target}: {e} (kept at {old})"));
+        }
+    }
+    failures
+}
+
+fn swap_payload_with(
+    binary: &str,
+    internal_target: &str,
+    staged_exe: &str,
+    staged_internal: &str,
+    replace: &mut dyn FnMut(&str, &str) -> std::io::Result<()>,
+) -> Result<(), String> {
     if !std::path::Path::new(staged_exe).is_file()
         || !std::path::Path::new(staged_internal).is_dir()
     {
@@ -639,34 +692,61 @@ fn swap_payload(
     let had_exe = std::path::Path::new(binary).exists();
     let had_internal = std::path::Path::new(internal_target).exists();
     if had_exe {
-        pyfs::replace(binary, &exe_old)
+        replace(binary, &exe_old)
             .map_err(|e| format!("could not move the current binary aside: {e}"))?;
     }
-    if had_internal && let Err(e) = pyfs::replace(internal_target, &internal_old) {
+    if had_internal && let Err(e) = replace(internal_target, &internal_old) {
+        let mut pairs = Vec::new();
         if had_exe {
-            let _ = pyfs::replace(&exe_old, binary);
+            pairs.push((exe_old.as_str(), binary));
         }
-        return Err(format!("could not move the current payload aside: {e}"));
+        let failures = restore_previous(replace, &pairs);
+        return Err(if failures.is_empty() {
+            format!("could not move the current payload aside: {e}")
+        } else {
+            format!(
+                "could not move the current payload aside: {e}; {}",
+                failures.join("; ")
+            )
+        });
     }
-    if let Err(e) = pyfs::replace(staged_exe, binary) {
+    if let Err(e) = replace(staged_exe, binary) {
+        let mut pairs = Vec::new();
         if had_internal {
-            let _ = pyfs::replace(&internal_old, internal_target);
+            pairs.push((internal_old.as_str(), internal_target));
         }
         if had_exe {
-            let _ = pyfs::replace(&exe_old, binary);
+            pairs.push((exe_old.as_str(), binary));
         }
-        return Err(format!("could not place the new binary: {e}"));
+        let failures = restore_previous(replace, &pairs);
+        return Err(if failures.is_empty() {
+            format!("could not place the new binary: {e}")
+        } else {
+            format!(
+                "could not place the new binary: {e}; {}",
+                failures.join("; ")
+            )
+        });
     }
-    if let Err(e) = pyfs::replace(staged_internal, internal_target) {
+    if let Err(e) = replace(staged_internal, internal_target) {
         // the freshly placed binary goes before the old pair returns
         pyfs::remove_quiet(binary);
+        let mut pairs = Vec::new();
         if had_internal {
-            let _ = pyfs::replace(&internal_old, internal_target);
+            pairs.push((internal_old.as_str(), internal_target));
         }
         if had_exe {
-            let _ = pyfs::replace(&exe_old, binary);
+            pairs.push((exe_old.as_str(), binary));
         }
-        return Err(format!("could not place the new payload: {e}"));
+        let failures = restore_previous(replace, &pairs);
+        return Err(if failures.is_empty() {
+            format!("could not place the new payload: {e}")
+        } else {
+            format!(
+                "could not place the new payload: {e}; {}",
+                failures.join("; ")
+            )
+        });
     }
     pyfs::remove_quiet(&exe_old);
     pyfs::rmtree_quiet(&internal_old);
@@ -1754,6 +1834,70 @@ mod tests {
         println!("live two-image dance PASS against {image}");
     }
 
+    /// P01: a placement that fails and a restore that also fails answer
+    /// failure naming both errors, keep the `.old` image on disk, and
+    /// the next start does not delete it while no image is placed.
+    #[test]
+    fn a_failed_restore_is_reported_and_keeps_the_old_image() {
+        let dir = scratch("restore-blocked");
+        let target = format!("{dir}/ytsumrizer");
+        std::fs::write(&target, b"the running image").unwrap();
+        let staged = format!("{target}.new");
+        std::fs::write(&staged, b"the new image").unwrap();
+        let old = format!("{target}.old");
+        let mut http = FakeHttp::new();
+        let sink = tty::SharedOut::new(RecordingOut::default()).sink();
+        let mut rec = RecordingOut::default();
+        let mut reader = ScriptedReader::new(vec![]);
+        let mut probe = |_: &str| ("9.9.9".to_string(), 0);
+        let mut selftest = |_: &str| 0;
+        let mut call = |_: &str, _: &[String]| 0;
+        let mut now = || 0.0;
+        let mut which = |_: &str| None;
+        let mut ctx = UpdateCtx {
+            platform: "linux",
+            arch: "x86_64",
+            self_path: &target,
+            root: &dir,
+            is_windows: false,
+            use_color: false,
+            stdin_tty: true,
+            sink,
+            http: &mut http,
+            probe: &mut probe,
+            selftest: &mut selftest,
+            call: &mut call,
+            now: &mut now,
+            which: &mut which,
+            out: &mut rec,
+            reader: &mut reader,
+        };
+        let mut replace = |src: &str, dst: &str| -> std::io::Result<()> {
+            if src == staged && dst == target {
+                return Err(std::io::Error::other("place blocked"));
+            }
+            if src == old && dst == target {
+                return Err(std::io::Error::other("restore blocked"));
+            }
+            pyfs::replace(src, dst)
+        };
+        let (ok, msg) = install_cli_with(&mut ctx, &staged, &mut replace);
+        assert!(!ok, "{msg}");
+        assert!(msg.contains("place blocked"), "{msg}");
+        assert!(msg.contains("restore blocked"), "{msg}");
+        assert!(
+            msg.contains("could not restore the previous image"),
+            "{msg}"
+        );
+        assert_eq!(std::fs::read(&old).unwrap(), b"the running image");
+        assert!(!std::path::Path::new(&target).exists());
+        assert!(!std::path::Path::new(&staged).exists());
+        // no verified placement: the next start keeps the only image left
+        remove_previous_image(&target);
+        assert_eq!(std::fs::read(&old).unwrap(), b"the running image");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn the_previous_image_goes_on_the_next_successful_start() {
         let h = Harness::new("old-gone");
@@ -1894,6 +2038,52 @@ mod tests {
             b"old dll"
         );
         assert!(!std::path::Path::new(&format!("{binary}.old")).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// P01: a swap whose placement and binary restore both fail names
+    /// the restore error, keeps the binary's `.old` copy on disk, and
+    /// still restores the internal pair.
+    #[test]
+    fn a_failed_swap_restore_is_reported_and_keeps_the_old_binary() {
+        let dir = scratch("swap-restore-blocked");
+        let binary = format!("{dir}/yt-dlp.exe");
+        let internal = format!("{dir}/_internal");
+        std::fs::create_dir_all(&internal).unwrap();
+        std::fs::write(&binary, b"old exe").unwrap();
+        std::fs::write(format!("{internal}/old.dll"), b"old dll").unwrap();
+        let staged_exe = format!("{dir}/new-exe");
+        let staged_internal = format!("{dir}/new-internal");
+        std::fs::create_dir_all(&staged_internal).unwrap();
+        std::fs::write(&staged_exe, b"new exe").unwrap();
+        std::fs::write(format!("{staged_internal}/new.dll"), b"new dll").unwrap();
+        let exe_old = format!("{binary}.old");
+        let mut replace = |src: &str, dst: &str| -> std::io::Result<()> {
+            if src == staged_exe && dst == binary {
+                return Err(std::io::Error::other("place blocked"));
+            }
+            if src == exe_old && dst == binary {
+                return Err(std::io::Error::other("restore blocked"));
+            }
+            pyfs::replace(src, dst)
+        };
+        let err = swap_payload_with(
+            &binary,
+            &internal,
+            &staged_exe,
+            &staged_internal,
+            &mut replace,
+        )
+        .unwrap_err();
+        assert!(err.contains("place blocked"), "{err}");
+        assert!(err.contains("restore blocked"), "{err}");
+        assert!(err.contains("kept at"), "{err}");
+        assert_eq!(std::fs::read(&exe_old).unwrap(), b"old exe");
+        assert!(!std::path::Path::new(&binary).exists());
+        assert_eq!(
+            std::fs::read(format!("{internal}/old.dll")).unwrap(),
+            b"old dll"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
