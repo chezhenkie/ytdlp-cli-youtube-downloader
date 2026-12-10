@@ -910,22 +910,44 @@ pub fn find_srtstripper(
     first_existing(cands)
 }
 
-/// The bundled markdown converter's file name (the Windows x86_64
-/// build during development; per-platform builds land with the final
-/// pin). It rides in `resources/` beside the cli, never on PATH.
+/// The bundled markdown converter's Windows x86_64 file name. It
+/// rides in `resources/` beside the cli, never on PATH, and stays in
+/// the candidate list on every platform so a dev build still finds
+/// the tracked repo copy.
 pub const CONVERTER_EXE_NAME: &str = "foton-md-html-converter-x64.exe";
+
+/// `converter_candidates`: the platform's converter file name first
+/// (the per-platform builds pinned in bundles.yml), then the Windows
+/// x64 build, which the Windows arm64 bundle ran under emulation
+/// before its own build was pinned and which a dev tree carries.
+pub fn converter_candidates() -> &'static [&'static str] {
+    if cfg!(all(windows, target_arch = "aarch64")) {
+        &["foton-md-html-converter-arm64.exe", CONVERTER_EXE_NAME]
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        &["foton-md-html-converter-linux-x64", CONVERTER_EXE_NAME]
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        &["foton-md-html-converter-linux-arm64", CONVERTER_EXE_NAME]
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        &["foton-md-html-converter-macos-arm64", CONVERTER_EXE_NAME]
+    } else {
+        &[CONVERTER_EXE_NAME]
+    }
+}
 
 /// `find_converter`: `<root>/resources/<converter>` first, then the
 /// same path under each ancestor of root in order (the walk is what
 /// finds the repo `resources/` from a `rust-src/target/debug` dev
-/// build); the first existing file wins, a directory never counts.
-/// There is deliberately no PATH fallback: the converter is a bundled
-/// payload, not a system tool.
+/// build); per folder the platform name wins over the x64 fallback,
+/// and the first existing file wins overall, a directory never
+/// counts. There is deliberately no PATH fallback: the converter is
+/// a bundled payload, not a system tool.
 pub fn find_converter(root: &str) -> Option<String> {
     let mut cands: Vec<String> = Vec::new();
     for ancestor in std::path::Path::new(root).ancestors() {
         let resources = py_path_join(&ancestor.to_string_lossy(), "resources");
-        cands.push(py_path_join(&resources, CONVERTER_EXE_NAME));
+        for name in converter_candidates() {
+            cands.push(py_path_join(&resources, name));
+        }
     }
     first_existing(cands)
 }
@@ -1925,6 +1947,25 @@ mod tests {
         std::fs::write(root_resources.join(CONVERTER_EXE_NAME), b"x").expect("root converter");
         let want_root = py_path_join(&py_path_join(&dev_root, "resources"), CONVERTER_EXE_NAME);
         assert_eq!(find_converter(&dev_root), Some(want_root));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_converter_prefers_the_platform_name() {
+        let dir = scratch("converter-platform");
+        let root = dir.join("root");
+        let resources_dir = root.join("resources");
+        std::fs::create_dir_all(&resources_dir).expect("resources");
+        let platform_name = converter_candidates()[0];
+        std::fs::write(resources_dir.join(platform_name), b"x").expect("platform converter");
+        let root_text = root.to_string_lossy().into_owned();
+        let want = py_path_join(&py_path_join(&root_text, "resources"), platform_name);
+        assert_eq!(find_converter(&root_text), Some(want.clone()));
+        // the x64 fallback beside it never beats the platform build
+        if platform_name != CONVERTER_EXE_NAME {
+            std::fs::write(resources_dir.join(CONVERTER_EXE_NAME), b"x").expect("x64 converter");
+            assert_eq!(find_converter(&root_text), Some(want));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
