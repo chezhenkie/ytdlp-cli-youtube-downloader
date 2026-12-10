@@ -1669,6 +1669,159 @@ pub fn do_mdconvert_list(inputs: &[String], ctx: &mut DownloadCtx, rt: &mut RunR
     if ok { 0 } else { 1 }
 }
 
+/// The `<lang>` segment a title may end with: two or three ASCII
+/// letters, with an optional `-XX` region of two uppercase letters
+/// (`en`, `en-GB`).
+fn convertok_lang_segment(seg: &str) -> bool {
+    match seg.split_once('-') {
+        None => (2..=3).contains(&seg.len()) && seg.chars().all(|c| c.is_ascii_alphabetic()),
+        Some((primary, region)) => {
+            (2..=3).contains(&primary.len())
+                && primary.chars().all(|c| c.is_ascii_alphabetic())
+                && region.len() == 2
+                && region.chars().all(|c| c.is_ascii_uppercase())
+        }
+    }
+}
+
+/// The title part of a passed path's file name (A3): drop the final
+/// extension (`.txt`, `.md` or `.html`), then a trailing " - alpha",
+/// then a trailing ".<lang>" segment. None when the name carries no
+/// such extension. A real title ending in ".en" loses that ending
+/// too; the ambiguity is accepted for every input shape alike.
+fn convertok_title(path: &str) -> Option<String> {
+    let name = std::path::Path::new(path)
+        .file_name()?
+        .to_string_lossy()
+        .into_owned();
+    let (stem, ext) = name.rsplit_once('.')?;
+    if stem.is_empty()
+        || !(ext.eq_ignore_ascii_case("txt")
+            || ext.eq_ignore_ascii_case("md")
+            || ext.eq_ignore_ascii_case("html"))
+    {
+        return None;
+    }
+    let stem = stem.strip_suffix(" - alpha").unwrap_or(stem);
+    if let Some(dot) = stem.rfind('.')
+        && dot > 0
+        && convertok_lang_segment(&stem[dot + 1..])
+    {
+        return Some(stem[..dot].to_string());
+    }
+    Some(stem.to_string())
+}
+
+/// Whether a downloads-folder file name belongs to `title`'s delete
+/// set: `<title>.txt`, `<title>.description`,
+/// `<title>.<lang> - alpha.txt`, or `<title>.<lang>.<ext>` with a
+/// subtitle extension. The "." after the title is the collision
+/// guard, so a same-prefix other video never matches.
+fn convertok_name_matches(name: &str, title: &str) -> bool {
+    let Some(rest) = name.strip_prefix(title) else {
+        return false;
+    };
+    if rest == ".txt" || rest == ".description" {
+        return true;
+    }
+    let Some(inner) = rest.strip_prefix('.') else {
+        return false;
+    };
+    if let Some(lang) = inner.strip_suffix(" - alpha.txt") {
+        return !lang.is_empty() && !lang.contains('.');
+    }
+    match inner.rsplit_once('.') {
+        Some((lang, ext)) => {
+            !lang.is_empty() && !lang.contains('.') && matches!(ext, "srt" | "vtt" | "ass" | "ssa")
+        }
+        None => false,
+    }
+}
+
+/// The `--convertok` list (A3): the passed paths are read as names
+/// only and need not exist. Inside the resolved downloads folder the
+/// tool deletes exactly the regular files of each title's delete set
+/// (never directories, never symlinks, never media files); a file
+/// matched by two arguments is deleted and reported once. Nothing
+/// outside the downloads folder is ever deleted, and the folder is
+/// never swept whole. Returns 0 only when every argument deleted at
+/// least one file with no failures.
+pub fn do_convertok_list(inputs: &[String], s: &Obj, ctx: &mut DownloadCtx) -> i32 {
+    let outdir = match resolve::resolve_outdir(s, ctx.auto, ctx.root) {
+        Ok(dir) => dir,
+        Err(shape) => return shape_abort(shape),
+    };
+    let mut done: Vec<String> = Vec::new();
+    let mut ok = true;
+    for input in inputs {
+        let Some(title) = convertok_title(input) else {
+            let name = std::path::Path::new(input)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| input.clone());
+            print_out(
+                &ctx.sink,
+                &format!("convertok - nothing to delete for {name}"),
+            );
+            ok = false;
+            continue;
+        };
+        // files an earlier argument already deleted still count for
+        // this one, so a duplicate title is reported once, not failed
+        let mut matched = done.iter().any(|name| convertok_name_matches(name, &title));
+        let mut candidates: Vec<(String, String)> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&outdir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !convertok_name_matches(&name, &title) {
+                    continue;
+                }
+                let regular = std::fs::symlink_metadata(entry.path())
+                    .map(|m| m.file_type().is_file())
+                    .unwrap_or(false);
+                if regular {
+                    candidates.push((name, entry.path().to_string_lossy().into_owned()));
+                }
+            }
+        }
+        candidates.sort();
+        for (name, path) in candidates {
+            if done.contains(&name) {
+                matched = true;
+                continue;
+            }
+            match std::fs::remove_file(&path) {
+                Ok(()) => {
+                    matched = true;
+                    done.push(name);
+                    print_out(
+                        &ctx.sink,
+                        &format!("deleted - {}", resolve::path_render(&path)),
+                    );
+                }
+                Err(e) => {
+                    ok = false;
+                    print_out(
+                        &ctx.sink,
+                        &format!(
+                            "convertok - could not delete {}: {e}",
+                            resolve::path_render(&path)
+                        ),
+                    );
+                }
+            }
+        }
+        if !matched {
+            print_out(
+                &ctx.sink,
+                &format!("convertok - nothing to delete for {title}"),
+            );
+            ok = false;
+        }
+    }
+    if ok { 0 } else { 1 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3565,6 +3718,265 @@ mod tests {
         assert_eq!(calls.len(), 2, "both inputs ran: {calls:?}");
         assert!(calls[0].1[1].ends_with("bad.md"), "{calls:?}");
         assert!(calls[1].1[1].ends_with("good.md"), "{calls:?}");
+    }
+
+    /// A3: the title parse shapes - alpha copy, markdown name, bare
+    /// description name, an en-GB suffix, and a title whose dots and
+    /// digits stay.
+    #[test]
+    fn convertok_title_parses_every_passed_shape() {
+        assert_eq!(
+            convertok_title("Some Video.en - alpha.txt").as_deref(),
+            Some("Some Video")
+        );
+        assert_eq!(
+            convertok_title("Some Video.en - alpha.md").as_deref(),
+            Some("Some Video")
+        );
+        assert_eq!(
+            convertok_title("Some Video.txt").as_deref(),
+            Some("Some Video")
+        );
+        assert_eq!(
+            convertok_title("Some Video.en-GB - alpha.txt").as_deref(),
+            Some("Some Video")
+        );
+        assert_eq!(
+            convertok_title("Some Video.en-GB.txt").as_deref(),
+            Some("Some Video")
+        );
+        assert_eq!(
+            convertok_title("My.Video.2.en - alpha.txt").as_deref(),
+            Some("My.Video.2")
+        );
+        assert_eq!(
+            convertok_title("My.Video.2.txt").as_deref(),
+            Some("My.Video.2")
+        );
+        assert_eq!(convertok_title("plainname"), None);
+        assert_eq!(convertok_title("Video.en"), None);
+    }
+
+    /// A3: the enumerated delete set goes, a media file and a
+    /// same-prefix other video survive, and the passed workspace
+    /// file itself is untouched (the hard boundary).
+    #[test]
+    fn convertok_deletes_only_the_enumerated_downloads_set() {
+        let mut world = InstallWorld::new("convertok-set", "linux");
+        let downloads = resolve::py_path_join(&world.dir, "custom-dl");
+        std::fs::create_dir_all(&downloads).unwrap();
+        for name in [
+            "Some Video.txt",
+            "Some Video.description",
+            "Some Video.en - alpha.txt",
+            "Some Video.en.srt",
+            "Some Video.en.vtt",
+            "Some Video.en-GB.ass",
+            "Some Video.mp4",
+            "Some Video 2.en.srt",
+            "Some Video 2.txt",
+            "Other.en.srt",
+        ] {
+            std::fs::write(resolve::py_path_join(&downloads, name), b"x").unwrap();
+        }
+        let workspace = resolve::py_path_join(&world.dir, "workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let passed = resolve::py_path_join(&workspace, "Some Video.en - alpha.txt");
+        std::fs::write(&passed, b"workspace copy\n").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let mut s = config::defaults();
+        config::set(&mut s, "output_dir", Value::Str(downloads.clone()));
+        let sink = world.sink();
+        let inputs = vec![passed.clone()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_convertok_list(&inputs, &s, &mut ctx)
+        });
+        assert_eq!(rc, 0);
+        for name in [
+            "Some Video.txt",
+            "Some Video.description",
+            "Some Video.en - alpha.txt",
+            "Some Video.en.srt",
+            "Some Video.en.vtt",
+            "Some Video.en-GB.ass",
+        ] {
+            let gone = resolve::py_path_join(&downloads, name);
+            assert!(!std::path::Path::new(&gone).exists(), "deleted: {name}");
+        }
+        for name in [
+            "Some Video.mp4",
+            "Some Video 2.en.srt",
+            "Some Video 2.txt",
+            "Other.en.srt",
+        ] {
+            let kept = resolve::py_path_join(&downloads, name);
+            assert!(std::path::Path::new(&kept).exists(), "survives: {name}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(&passed).unwrap(),
+            "workspace copy\n",
+            "the passed workspace file itself is never deleted"
+        );
+        let printed = lines.lock().unwrap().join("\n");
+        for name in [
+            "Some Video.txt",
+            "Some Video.description",
+            "Some Video.en - alpha.txt",
+            "Some Video.en.srt",
+            "Some Video.en.vtt",
+            "Some Video.en-GB.ass",
+        ] {
+            assert!(
+                printed.contains(&format!(
+                    "deleted - {}",
+                    resolve::py_path_join(&downloads, name)
+                )),
+                "reported deleted: {name}: {printed}"
+            );
+        }
+        assert!(
+            !printed.contains(&format!("deleted - {passed}")),
+            "no delete line for the workspace file: {printed}"
+        );
+    }
+
+    /// A3: an argument that matches nothing is one failure line and
+    /// rc 1, and the folder's other files stay.
+    #[test]
+    fn convertok_reports_a_no_match_argument() {
+        let mut world = InstallWorld::new("convertok-none", "linux");
+        let downloads = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&downloads).unwrap();
+        let unrelated = resolve::py_path_join(&downloads, "Other.en.srt");
+        std::fs::write(&unrelated, b"x").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let mut s = config::defaults();
+        config::set(&mut s, "output_dir", Value::Str(downloads.clone()));
+        let sink = world.sink();
+        let inputs = vec!["Nope.en - alpha.txt".to_string()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_convertok_list(&inputs, &s, &mut ctx)
+        });
+        assert_eq!(rc, 1);
+        assert!(std::path::Path::new(&unrelated).exists());
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("convertok - nothing to delete for Nope"),
+            "{printed}"
+        );
+    }
+
+    /// A3: a missing downloads folder is the same no-match report.
+    #[test]
+    fn convertok_reports_a_missing_downloads_folder() {
+        let mut world = InstallWorld::new("convertok-nofolder", "linux");
+        let downloads = resolve::py_path_join(&world.dir, "gone-dl");
+        let lines = Arc::clone(&world.lines);
+        let mut s = config::defaults();
+        config::set(&mut s, "output_dir", Value::Str(downloads));
+        let sink = world.sink();
+        let inputs = vec!["Nope.en - alpha.md".to_string()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_convertok_list(&inputs, &s, &mut ctx)
+        });
+        assert_eq!(rc, 1);
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("convertok - nothing to delete for Nope"),
+            "{printed}"
+        );
+    }
+
+    /// A3: a directory named like a subtitle file is never a regular
+    /// file, so it is skipped and reported as nothing to delete.
+    #[test]
+    fn convertok_skips_a_directory_named_like_a_subtitle() {
+        let mut world = InstallWorld::new("convertok-dir", "linux");
+        let downloads = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(resolve::py_path_join(&downloads, "Video.en.srt")).unwrap();
+        let lines = Arc::clone(&world.lines);
+        let mut s = config::defaults();
+        config::set(&mut s, "output_dir", Value::Str(downloads.clone()));
+        let sink = world.sink();
+        let inputs = vec!["Video.en - alpha.txt".to_string()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_convertok_list(&inputs, &s, &mut ctx)
+        });
+        assert_eq!(rc, 1);
+        assert!(
+            std::path::Path::new(&resolve::py_path_join(&downloads, "Video.en.srt")).is_dir(),
+            "the directory stays"
+        );
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("convertok - nothing to delete for Video"),
+            "{printed}"
+        );
+        assert!(!printed.contains("deleted -"), "{printed}");
+    }
+
+    /// A3: a file matched by two arguments is deleted and reported
+    /// once, and the duplicate argument is no failure.
+    #[test]
+    fn convertok_reports_a_file_matched_twice_once() {
+        let mut world = InstallWorld::new("convertok-twice", "linux");
+        let downloads = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&downloads).unwrap();
+        for name in ["Clip.txt", "Clip.en-GB - alpha.txt", "Clip.en-GB.vtt"] {
+            std::fs::write(resolve::py_path_join(&downloads, name), b"x").unwrap();
+        }
+        let lines = Arc::clone(&world.lines);
+        let mut s = config::defaults();
+        config::set(&mut s, "output_dir", Value::Str(downloads.clone()));
+        let sink = world.sink();
+        let inputs = vec!["Clip.en-GB - alpha.md".to_string(), "Clip.txt".to_string()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_convertok_list(&inputs, &s, &mut ctx)
+        });
+        assert_eq!(rc, 0, "the second argument re-matches the same set");
+        for name in ["Clip.txt", "Clip.en-GB - alpha.txt", "Clip.en-GB.vtt"] {
+            assert!(
+                !std::path::Path::new(&resolve::py_path_join(&downloads, name)).exists(),
+                "deleted: {name}"
+            );
+        }
+        let printed = lines.lock().unwrap().join("\n");
+        for name in ["Clip.txt", "Clip.en-GB - alpha.txt", "Clip.en-GB.vtt"] {
+            let line = format!("deleted - {}", resolve::py_path_join(&downloads, name));
+            assert_eq!(printed.matches(&line).count(), 1, "once: {line}: {printed}");
+        }
+        assert!(!printed.contains("nothing to delete"), "{printed}");
+    }
+
+    /// A3: a name with no droppable extension deletes nothing; the
+    /// downloads file that shares its stem survives.
+    #[test]
+    fn convertok_refuses_a_name_with_no_extension() {
+        let mut world = InstallWorld::new("convertok-noext", "linux");
+        let downloads = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&downloads).unwrap();
+        let kept = resolve::py_path_join(&downloads, "Video.txt");
+        std::fs::write(&kept, b"x").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let mut s = config::defaults();
+        config::set(&mut s, "output_dir", Value::Str(downloads));
+        let sink = world.sink();
+        let inputs = vec!["Video".to_string(), "Video.pdf".to_string()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_convertok_list(&inputs, &s, &mut ctx)
+        });
+        assert_eq!(rc, 1);
+        assert!(std::path::Path::new(&kept).exists(), "nothing was deleted");
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("convertok - nothing to delete for Video"),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("convertok - nothing to delete for Video.pdf"),
+            "{printed}"
+        );
+        assert!(!printed.contains("deleted -"), "{printed}");
     }
 
     /// The summary prompt accepts y/yes/on/1 and skips on n/no/off/0,

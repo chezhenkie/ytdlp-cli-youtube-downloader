@@ -583,6 +583,9 @@ fn validate_modes(parsed: &Invocation, extras: &[String]) -> Option<String> {
     if parsed.mdconvert && parsed.urls.is_empty() {
         return Some("argument -md/--mdconvert: expected at least one file".to_string());
     }
+    if parsed.convertok && parsed.urls.is_empty() {
+        return Some("argument --convertok: expected at least one file".to_string());
+    }
     let mut unrecognized: Vec<String> = extras.to_vec();
     if new_modes.is_empty() && parsed.urls.len() > 1 {
         unrecognized.extend(parsed.urls[1..].iter().cloned());
@@ -998,6 +1001,10 @@ mod tests {
         assert_eq!(
             error_of(&["-md"]).trim_end(),
             "ytsumrizer.py: error: argument -md/--mdconvert: expected at least one file"
+        );
+        assert_eq!(
+            error_of(&["--convertok"]).trim_end(),
+            "ytsumrizer.py: error: argument --convertok: expected at least one file"
         );
         // the plain two-positional error outside the list modes is unchanged
         assert_eq!(

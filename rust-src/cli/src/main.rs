@@ -107,6 +107,16 @@ fn run() -> Result<ExitCode, String> {
             &shared,
         ));
     }
+    if invocation.convertok {
+        return Ok(run_convertok(
+            &settings,
+            &invocation.urls,
+            &root,
+            is_windows,
+            use_color,
+            &shared,
+        ));
+    }
     if invocation.urls.len() == 1
         && !invocation.menu
         && !invocation.summary
@@ -350,6 +360,53 @@ fn run_mdconvert(
     };
     let mut rt = exec::RunRt::real();
     let rc = exec::do_mdconvert_list(inputs, &mut ctx, &mut rt);
+    ExitCode::from(rc as u8)
+}
+
+/// The `--convertok` mode: delete the downloads-folder files for the
+/// given paths, resolved over the loaded settings exactly as the
+/// summary run resolved them (the parser rejected overrides beside
+/// this mode, so the two calls cannot disagree). Nothing outside
+/// that folder is deleted.
+fn run_convertok(
+    settings: &Obj,
+    inputs: &[String],
+    root: &str,
+    is_windows: bool,
+    use_color: bool,
+    shared: &tty::SharedOut,
+) -> ExitCode {
+    let env = resolve::env_map_from_process();
+    let home = resolve::home_from_env(&env).unwrap_or_default();
+    let (win_desktop, win_downloads) = shell_folders(&env);
+    let auto = resolve::auto_outdir_lookup(
+        is_windows,
+        win_desktop.as_deref(),
+        win_downloads.as_deref(),
+        &home,
+        &env,
+    )
+    .ok()
+    .flatten();
+    let mut out = shared.clone();
+    let mut reader = tty::TtyReader::new();
+    let cache = std::rc::Rc::new(std::cell::RefCell::new(resolve::VersionCache::default()));
+    let mut probe = probe_closure(&cache);
+    let which_memo = std::rc::Rc::new(std::cell::RefCell::new(WhichHits::new()));
+    let mut which = which_closure(&which_memo);
+    let mut ctx = exec::DownloadCtx {
+        root,
+        is_windows,
+        use_color,
+        stdin_tty: tty::stdin_is_tty(),
+        sink: shared.sink(),
+        out: &mut out,
+        reader: &mut reader,
+        auto: auto.as_deref(),
+        probe: &mut probe,
+        which: &mut which,
+    };
+    let rc = exec::do_convertok_list(inputs, settings, &mut ctx);
     ExitCode::from(rc as u8)
 }
 
