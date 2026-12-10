@@ -40,9 +40,22 @@ pub fn fail_sentence(rc: i64, err: &str) -> String {
 /// Short reason for a failed subtitle pass, classified from yt-dlp's
 /// last error line. None when nothing is recognizable - the caller then
 /// shows no second line.
+/// Whether `low` (already lowercased) carries 429 as a token: an
+/// occurrence bounded by non-digits or the string edges, so an error
+/// mentioning 14290 or 4290 never classifies as a rate limit (P31).
+fn has_429_token(low: &str) -> bool {
+    let bytes = low.as_bytes();
+    low.match_indices("429").any(|(i, _)| {
+        let before_ok = i == 0 || !bytes[i - 1].is_ascii_digit();
+        let after = i + 3;
+        let after_ok = after >= bytes.len() || !bytes[after].is_ascii_digit();
+        before_ok && after_ok
+    })
+}
+
 pub fn sub_fail_reason(err: Option<&str>) -> Option<String> {
     let low = err.unwrap_or("").to_lowercase();
-    if low.contains("429") || low.contains("too many requests") {
+    if has_429_token(&low) || low.contains("too many requests") {
         return Some("the subtitle api answered 429 too many requests".to_string());
     }
     if low.contains("timed out") || low.contains("timeout") {
@@ -1188,9 +1201,20 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
             return -1;
         }
         if files > 0 {
-            let kept = sub_partial_lines(&codes, Some(&err2));
+            // files on disk are the proof when the stdout scrape read
+            // no codes: derive the verdict codes from the fresh file
+            // names instead of answering "none available" (P31)
+            let effective: Vec<String> = if codes.is_empty() {
+                srtstripper::subs_written(&outdir, &sub_before)
+                    .iter()
+                    .map(|p| sub_code(p))
+                    .collect()
+            } else {
+                codes.clone()
+            };
+            let kept = sub_partial_lines(&effective, Some(&err2));
             if kept.is_empty() {
-                let (verdict, miss) = sub_success_lines(&codes);
+                let (verdict, miss) = sub_success_lines(&effective);
                 st2.done(Some(&verdict));
                 if !miss.is_empty() {
                     st2.done(Some(&miss));
@@ -2162,6 +2186,16 @@ mod tests {
         assert_eq!(
             sub_fail_reason(Some("connection reset by peer")).as_deref(),
             Some("the network was unreachable")
+        );
+        // P31: 429 inside a longer number is not a rate-limit token
+        assert_eq!(
+            sub_fail_reason(Some("ERROR: failed after 14290 tries")),
+            None
+        );
+        assert_eq!(sub_fail_reason(Some("ERROR: packet 4290 lost")), None);
+        assert_eq!(
+            sub_fail_reason(Some("ERROR: HTTP Error 429: Too Many Requests")).as_deref(),
+            Some("the subtitle api answered 429 too many requests")
         );
     }
 
@@ -3367,6 +3401,76 @@ mod tests {
             !printed.contains("audio only for transcribing"),
             "{printed}"
         );
+    }
+
+    /// P31: a pass that wrote one file with no scraped stdout codes
+    /// prints the downloaded-tracks line derived from the file on
+    /// disk (plus the classified reason), never "none available".
+    #[test]
+    fn a_file_without_scraped_codes_prints_the_downloaded_line() {
+        let mut world = InstallWorld::new("sub-nocodes", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let sub_path = resolve::py_path_join(&outdir, "video.en.srt");
+        let calls: SpawnCalls = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let written = sub_path.clone();
+        let mut rt = RunRt {
+            spawn: Box::new(move |binary: &str, args: &[String]| {
+                seen.lock()
+                    .unwrap()
+                    .push((binary.to_string(), args.to_vec()));
+                let has = |needle: &str| args.iter().any(|a| a == needle);
+                let (stdout, stderr, rc) = if has("--write-subs") {
+                    // the file lands but the wording line never scrapes
+                    std::fs::write(&written, b"1\n").unwrap();
+                    (
+                        String::new(),
+                        "ERROR: HTTP Error 429: Too Many Requests\n".to_string(),
+                        1,
+                    )
+                } else {
+                    (String::new(), String::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(stderr.into_bytes())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        let sink = world.sink();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_download(&s, "https://x/y", &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 0);
+        let calls = calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 2, "subtitle pass, media pass: {calls:?}");
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(printed.contains("subtitles - en"), "{printed}");
+        assert!(
+            printed.contains("subtitle error - the subtitle api answered 429"),
+            "{printed}"
+        );
+        assert!(!printed.contains("none available"), "{printed}");
+        assert!(!printed.contains("could not download"), "{printed}");
     }
 
     #[test]
