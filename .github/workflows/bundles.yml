@@ -351,6 +351,10 @@ jobs:
           foreach ($f in @("yt-dlp_arm64.exe", "_internal")) {
             if (-not (Test-Path "payload/yt-dlp-win-arm64/$f")) { throw "yt-dlp arm64 onedir part missing: $f" }
           }
+          $g2 = (Get-FileHash -Algorithm SHA256 rust-src/packaging/GPL-2.0.txt).Hash.ToLower()
+          if ($g2 -ne $env:GPL2_SHA256) { throw "GPL-2.0.txt digest mismatch: $g2" }
+          $g3 = (Get-FileHash -Algorithm SHA256 rust-src/packaging/GPL-3.0.txt).Hash.ToLower()
+          if ($g3 -ne $env:GPL3_SHA256) { throw "GPL-3.0.txt digest mismatch: $g3" }
           $stage = "dist/ytsumrizer-v$ver"
           New-Item -ItemType Directory -Force "$stage/bin" | Out-Null
           Copy-Item rust-src/target/release/ytsumrizer.exe "$stage/ytsumrizer.exe"
