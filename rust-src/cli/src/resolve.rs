@@ -1290,6 +1290,28 @@ fn kill_probe_tree(child: &mut std::process::Child) {
     let _ = child.wait();
 }
 
+/// The probe readers'_byte cap (P09): a version banner is a few
+/// hundred bytes at most; past the cap the reader keeps draining to
+/// EOF (the child never blocks on a full pipe) and stores nothing more.
+const PROBE_MAX_BYTES: usize = 64 * 1024;
+
+fn read_probe_capped<R: std::io::Read>(mut reader: R) -> Vec<u8> {
+    let mut kept: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if kept.len() < PROBE_MAX_BYTES {
+                    let keep = (PROBE_MAX_BYTES - kept.len()).min(n);
+                    kept.extend_from_slice(&chunk[..keep]);
+                }
+            }
+        }
+    }
+    kept
+}
+
 /// One `subprocess.run([binary, flag], capture_output=True, text=True,
 /// timeout=60)`; a timeout kills the whole child tree and lands in the
 /// `error:` shape branch like python's `TimeoutExpired`. The tree kill
@@ -1307,7 +1329,6 @@ fn spawn_version_probe_within(
     flag: &str,
     timeout: std::time::Duration,
 ) -> Result<SpawnOutcome, String> {
-    use std::io::Read;
     use std::process::{Command, Stdio};
 
     let mut cmd = Command::new(binary);
@@ -1323,18 +1344,10 @@ fn spawn_version_probe_within(
         cmd.process_group(0);
     }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    let mut stdout_pipe = child.stdout.take().ok_or("no stdout pipe")?;
-    let mut stderr_pipe = child.stderr.take().ok_or("no stderr pipe")?;
-    let stdout_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stdout_pipe.read_to_end(&mut buf);
-        buf
-    });
-    let stderr_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stderr_pipe.read_to_end(&mut buf);
-        buf
-    });
+    let stdout_pipe = child.stdout.take().ok_or("no stdout pipe")?;
+    let stderr_pipe = child.stderr.take().ok_or("no stderr pipe")?;
+    let stdout_thread = std::thread::spawn(move || read_probe_capped(stdout_pipe));
+    let stderr_thread = std::thread::spawn(move || read_probe_capped(stderr_pipe));
     let deadline = std::time::Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
@@ -1342,6 +1355,10 @@ fn spawn_version_probe_within(
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
                     kill_probe_tree(&mut child);
+                    // the kill closes the pipes; join before returning
+                    // so no reader outlives the call (P09)
+                    let _ = stdout_thread.join();
+                    let _ = stderr_thread.join();
                     return Err(format!(
                         "Command '{}' timed out after {} seconds",
                         binary,
@@ -1350,7 +1367,12 @@ fn spawn_version_probe_within(
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
-            Err(e) => return Err(e.to_string()),
+            Err(e) => {
+                kill_probe_tree(&mut child);
+                let _ = stdout_thread.join();
+                let _ = stderr_thread.join();
+                return Err(e.to_string());
+            }
         }
     };
     let stdout = stdout_thread.join().unwrap_or_default();
@@ -2131,6 +2153,40 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(dead, "grandchild {gc_pid} survived the probe timeout");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P09: a probe spewing 5 MiB answers with the capped buffer, and a
+    /// spewing probe that then hangs times out promptly with its
+    /// reader threads joined (the call returns only after the join).
+    #[cfg(unix)]
+    #[test]
+    fn a_spewing_probe_is_capped_and_its_timeout_returns_promptly() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("probe-spew");
+        let spew = dir.join("spew");
+        let script = "#!/bin/sh\nhead -c 5000000 /dev/zero | tr '\\0' 'x'\necho done\n";
+        std::fs::write(&spew, script).expect("shim");
+        std::fs::set_permissions(&spew, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let path = spew.to_string_lossy().to_string();
+        let out = spawn_version_probe(&path, "--version").expect("spawn ok");
+        assert_eq!(out.rc, 0);
+        assert_eq!(out.stdout.len(), PROBE_MAX_BYTES);
+        assert!(out.stdout.bytes().all(|b| b == b'x'));
+
+        let hang = dir.join("spew-hang");
+        let script = "#!/bin/sh\nhead -c 5000000 /dev/zero | tr '\\0' 'x' >&2\nsleep 30\n";
+        std::fs::write(&hang, script).expect("shim");
+        std::fs::set_permissions(&hang, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let path = hang.to_string_lossy().to_string();
+        let started = std::time::Instant::now();
+        let res = spawn_version_probe_within(&path, "--version", std::time::Duration::from_secs(1));
+        let err = res.expect_err("the spewing shim must time out");
+        assert!(err.contains("timed out after 1 seconds"), "{err}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(15),
+            "the timeout join must not hang"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
