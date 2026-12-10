@@ -7,9 +7,9 @@ name: bundles
 #
 # The matrix is one bundle per platform and architecture, each carrying the
 # full runtime:
-#   windows zip      cli + yt-dlp onedir tree + ffmpeg + srtstripper (x64)
+#   windows zip      cli + yt-dlp onedir tree + ffmpeg + srtstripper + converter (x64)
 #   windows setup    the same tree as a per-user installer (x64)
-#   windows arm64    cli + yt-dlp onedir tree + the x64 ffmpeg + srtstripper
+#   windows arm64    cli + yt-dlp onedir tree + the x64 ffmpeg + srtstripper + the x64 converter
 #   linux tar.gz     cli + yt-dlp onedir tree + ffmpeg + srtstripper (x64)
 #   linux arm64 tar  the same tree for aarch64
 #   linux musl tar   cli + srtstripper only; apk provides yt-dlp and ffmpeg (x64)
@@ -44,6 +44,14 @@ name: bundles
 #           so no asset can move under CI. The windows arm64 bundle carries
 #           the x64 binary: no win-arm64 asset exists, and Windows 11 runs it
 #           under emulation.
+#   converter: foton-md-html-converter v1.9.0, the Windows x64 build tracked
+#           at resources/foton-md-html-converter-x64.exe, sha256 pinned
+#           below. During development only the windows bundles carry it
+#           (the arm64 zip runs the x64 exe under emulation, the same
+#           precedent as the bundled x64 ffmpeg); every non-windows stage
+#           deletes it right after its wholesale resources copy, because
+#           no token of it can run on those platforms yet. Per-platform
+#           converter builds land with the final pin.
 # Every payload is checked against its pinned digest before anything is staged.
 # The GPL license texts are not fetched: they ship from rust-src/packaging/
 # because www.gnu.org is unreachable from the windows runners. Their digests
@@ -77,6 +85,7 @@ env:
   SRTSTRIPPER_MACOS_SHA256: 7d45ac7e02ecefa9647690ec52c3ee61ab36be2c41a32b4813f03af224030781
   GPL2_SHA256: edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6
   GPL3_SHA256: 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
+  MDCONVERTER_SHA256: 5e1d341856dd74ded2ad7815f85a684dbbf8178f0dbde96cf7c7b977c770e416
 
 jobs:
   windows-bundle:
@@ -121,6 +130,8 @@ jobs:
           if ($g2 -ne $env:GPL2_SHA256) { throw "GPL-2.0.txt digest mismatch: $g2" }
           $g3 = (Get-FileHash -Algorithm SHA256 rust-src/packaging/GPL-3.0.txt).Hash.ToLower()
           if ($g3 -ne $env:GPL3_SHA256) { throw "GPL-3.0.txt digest mismatch: $g3" }
+          $mc = (Get-FileHash -Algorithm SHA256 resources/foton-md-html-converter-x64.exe).Hash.ToLower()
+          if ($mc -ne $env:MDCONVERTER_SHA256) { throw "converter digest mismatch: $mc" }
           $stage = "dist/ytsumrizer-v$ver"
           New-Item -ItemType Directory -Force "$stage/bin" | Out-Null
           Copy-Item rust-src/target/release/ytsumrizer.exe "$stage/ytsumrizer.exe"
@@ -195,7 +206,7 @@ jobs:
           if ($pe.FileDescription -ne "ytsumrizer") { throw "FileDescription: $($pe.FileDescription)" }
           if ($pe.ProductName -ne "ytsumrizer") { throw "ProductName: $($pe.ProductName)" }
           if ($pe.FileVersion -notlike "$ver*") { throw "FileVersion: $($pe.FileVersion)" }
-          foreach ($f in @("bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "GPL-2.0.txt", "GPL-3.0.txt")) {
+          foreach ($f in @("bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "resources/foton-md-html-converter-x64.exe", "README.md", "GPL-2.0.txt", "GPL-3.0.txt")) {
             if (-not (Test-Path "$tdir/$f")) { throw "installed file missing: $f" }
           }
           if ((Get-ChildItem "$tdir/bin/_internal" -Recurse -File).Count -lt 100) { throw "installed _internal tree is incomplete" }
@@ -208,6 +219,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "installed srtstripper failed to strip the fixture" }
           python rust-src/tools/pe_imports.py "$tdir/bin/srtstripper.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
           if ($LASTEXITCODE -ne 0) { throw "the installed srtstripper imports the dynamic CRT" }
+          $mdDir = "$PWD/md-proof"
+          New-Item -ItemType Directory -Force $mdDir | Out-Null
+          Set-Content -Encoding ascii "$mdDir/fixture.md" "# Fixture", "", "Hello converter."
+          & "$tdir/resources/foton-md-html-converter-x64.exe" --target "$mdDir/fixture.md"
+          if (-not (Test-Path "$mdDir/fixture.html")) { throw "installed converter produced no html" }
+          Write-Host "installed converter converts the fixture"
+          Remove-Item -Recurse -Force $mdDir
           $pathNow = (Get-Item "HKCU:\Environment").GetValue("Path", $null, "DoNotExpandEnvironmentNames")
           if ((Count-PathEntry $pathNow $tdirN) -ne 1) { Write-Host "HKCU Path after install: $pathNow"; throw "PATH entry count after install: $(Count-PathEntry $pathNow $tdirN)" }
           Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$tdir" -Wait
@@ -242,7 +260,7 @@ jobs:
           $out = "$PWD/zip-test"
           Expand-Archive -Path $zip -DestinationPath $out
           $root = "$out/ytsumrizer-v$ver"
-          foreach ($f in @("ytsumrizer.exe", "bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "CHANGELOG.md", "GPL-2.0.txt", "GPL-3.0.txt", "resources/screenshot ytsumrizer.png", "resources/archify flow ytsumrizer.png")) {
+          foreach ($f in @("ytsumrizer.exe", "bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "CHANGELOG.md", "GPL-2.0.txt", "GPL-3.0.txt", "resources/screenshot ytsumrizer.png", "resources/archify flow ytsumrizer.png", "resources/foton-md-html-converter-x64.exe")) {
             if (-not (Test-Path "$root/$f")) { throw "bundle missing: $f" }
           }
           $n = (Get-ChildItem "$root/bin/_internal" -Recurse -File).Count
@@ -255,6 +273,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "bundle srtstripper failed to strip the fixture" }
           python rust-src/tools/pe_imports.py "$root/bin/srtstripper.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
           if ($LASTEXITCODE -ne 0) { throw "the srtstripper imports the dynamic CRT" }
+          $mdDir = "$out/md-proof"
+          New-Item -ItemType Directory -Force $mdDir | Out-Null
+          Set-Content -Encoding ascii "$mdDir/fixture.md" "# Fixture", "", "Hello converter."
+          & "$root/resources/foton-md-html-converter-x64.exe" --target "$mdDir/fixture.md"
+          if (-not (Test-Path "$mdDir/fixture.html")) { throw "bundled converter produced no html" }
+          Write-Host "bundled converter converts the fixture"
           Write-Host "windows bundle proof passed: _internal files $n, yt-dlp $v, ffmpeg $($ff[0]), srtstripper smoke"
           Remove-Item -Recurse -Force $out
       - uses: actions/upload-artifact@v4
@@ -304,6 +328,8 @@ jobs:
           foreach ($f in @("yt-dlp_arm64.exe", "_internal")) {
             if (-not (Test-Path "payload/yt-dlp-win-arm64/$f")) { throw "yt-dlp arm64 onedir part missing: $f" }
           }
+          $mc = (Get-FileHash -Algorithm SHA256 resources/foton-md-html-converter-x64.exe).Hash.ToLower()
+          if ($mc -ne $env:MDCONVERTER_SHA256) { throw "converter digest mismatch: $mc" }
           $stage = "dist/ytsumrizer-v$ver"
           New-Item -ItemType Directory -Force "$stage/bin" | Out-Null
           Copy-Item rust-src/target/release/ytsumrizer.exe "$stage/ytsumrizer.exe"
@@ -342,7 +368,7 @@ jobs:
           $out = "$PWD/zip-test-arm64"
           Expand-Archive -Path $zip -DestinationPath $out
           $root = "$out/ytsumrizer-v$ver"
-          foreach ($f in @("ytsumrizer.exe", "bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "CHANGELOG.md", "GPL-2.0.txt", "GPL-3.0.txt", "resources/screenshot ytsumrizer.png", "resources/archify flow ytsumrizer.png")) {
+          foreach ($f in @("ytsumrizer.exe", "bin/yt-dlp.exe", "bin/_internal", "bin/ffmpeg.exe", "bin/srtstripper.exe", "README.md", "CHANGELOG.md", "GPL-2.0.txt", "GPL-3.0.txt", "resources/screenshot ytsumrizer.png", "resources/archify flow ytsumrizer.png", "resources/foton-md-html-converter-x64.exe")) {
             if (-not (Test-Path "$root/$f")) { throw "bundle missing: $f" }
           }
           python rust-src/tools/pe_imports.py "$root/ytsumrizer.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
@@ -357,6 +383,12 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or "$ff" -notmatch '^ffmpeg version') { throw "bundle ffmpeg failed: $ff" }
           pwsh -NoProfile -File rust-src/tools/srt_smoke.ps1 -Exe "$root/bin/srtstripper.exe"
           if ($LASTEXITCODE -ne 0) { throw "bundle srtstripper failed to strip the fixture" }
+          $mdDir = "$out/md-proof"
+          New-Item -ItemType Directory -Force $mdDir | Out-Null
+          Set-Content -Encoding ascii "$mdDir/fixture.md" "# Fixture", "", "Hello converter."
+          & "$root/resources/foton-md-html-converter-x64.exe" --target "$mdDir/fixture.md"
+          if (-not (Test-Path "$mdDir/fixture.html")) { throw "bundled converter produced no html under emulation" }
+          Write-Host "bundled converter converts the fixture under emulation"
           $report = & "$root/ytsumrizer.exe" --selftest
           if ($LASTEXITCODE -ne 0) { throw "packaged selftest rc $LASTEXITCODE" }
           if (($report | Out-String) -notmatch "selftest: 186 checks, 0 failed") { throw "selftest report mismatch: $report" }
@@ -397,6 +429,7 @@ jobs:
           get_pinned "$SRTSTRIPPER_URL_BASE/srtstripper-linux-x86_64" payload/srtstripper "$SRTSTRIPPER_LINUX_SHA256"
           echo "$GPL2_SHA256  rust-src/packaging/GPL-2.0.txt" | sha256sum -c -
           echo "$GPL3_SHA256  rust-src/packaging/GPL-3.0.txt" | sha256sum -c -
+          echo "$MDCONVERTER_SHA256  resources/foton-md-html-converter-x64.exe" | sha256sum -c -
           mkdir -p payload/yt-dlp-linux
           unzip -q payload/yt-dlp_linux.zip -d payload/yt-dlp-linux
           test -f payload/yt-dlp-linux/yt-dlp_linux || { echo "yt-dlp_linux.zip lacks the yt-dlp_linux launcher" >&2; exit 1; }
@@ -406,6 +439,8 @@ jobs:
           install -m 0755 rust-src/target/release/ytsumrizer "$stage/ytsumrizer"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$stage/"
           cp -a resources "$stage/"
+          # Windows converter build during development; per-platform builds land in the final pin.
+          rm -f "$stage/resources/foton-md-html-converter-x64.exe"
           install -m 0755 payload/yt-dlp-linux/yt-dlp_linux "$stage/bin/yt-dlp"
           cp -a payload/yt-dlp-linux/_internal "$stage/bin/_internal"
           install -m 0755 payload/ffmpeg "$stage/bin/ffmpeg"
@@ -432,6 +467,9 @@ jobs:
           grep -qx "$top/bin/srtstripper" "$list"
           grep -qx "$top/resources/screenshot ytsumrizer.png" "$list"
           grep -qx "$top/resources/archify flow ytsumrizer.png" "$list"
+          if grep -qx "$top/resources/foton-md-html-converter-x64.exe" "$list"; then
+            echo "the linux tar must not carry the windows converter build"; exit 1
+          fi
           n=$(grep -c "^$top/bin/_internal/" "$list" || true)
           test "$n" -ge 100
           echo "linux tar: $n _internal entries"
@@ -484,6 +522,7 @@ jobs:
           get_pinned "$SRTSTRIPPER_URL_BASE/srtstripper-linux-aarch64" payload/srtstripper "$SRTSTRIPPER_LINUX_ARM64_SHA256"
           echo "$GPL2_SHA256  rust-src/packaging/GPL-2.0.txt" | sha256sum -c -
           echo "$GPL3_SHA256  rust-src/packaging/GPL-3.0.txt" | sha256sum -c -
+          echo "$MDCONVERTER_SHA256  resources/foton-md-html-converter-x64.exe" | sha256sum -c -
           mkdir -p payload/yt-dlp-linux-arm64
           unzip -q payload/yt-dlp_linux_aarch64.zip -d payload/yt-dlp-linux-arm64
           test -f payload/yt-dlp-linux-arm64/yt-dlp_linux_aarch64 || { echo "yt-dlp_linux_aarch64.zip lacks the launcher" >&2; exit 1; }
@@ -493,6 +532,8 @@ jobs:
           install -m 0755 rust-src/target/release/ytsumrizer "$stage/ytsumrizer"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$stage/"
           cp -a resources "$stage/"
+          # Windows converter build during development; per-platform builds land in the final pin.
+          rm -f "$stage/resources/foton-md-html-converter-x64.exe"
           install -m 0755 payload/yt-dlp-linux-arm64/yt-dlp_linux_aarch64 "$stage/bin/yt-dlp"
           cp -a payload/yt-dlp-linux-arm64/_internal "$stage/bin/_internal"
           install -m 0755 payload/ffmpeg "$stage/bin/ffmpeg"
@@ -519,6 +560,9 @@ jobs:
           grep -qx "$top/bin/srtstripper" "$list"
           grep -qx "$top/resources/screenshot ytsumrizer.png" "$list"
           grep -qx "$top/resources/archify flow ytsumrizer.png" "$list"
+          if grep -qx "$top/resources/foton-md-html-converter-x64.exe" "$list"; then
+            echo "the linux arm64 tar must not carry the windows converter build"; exit 1
+          fi
           n=$(grep -c "^$top/bin/_internal/" "$list" || true)
           test "$n" -ge 100
           echo "linux arm64 tar: $n _internal entries"
@@ -572,11 +616,14 @@ jobs:
             echo "$3  $2" | sha256sum -c -
           }
           get_pinned "$SRTSTRIPPER_URL_BASE/srtstripper-linux-x86_64-musl" payload/srtstripper-musl "$SRTSTRIPPER_MUSL_SHA256"
+          echo "$MDCONVERTER_SHA256  resources/foton-md-html-converter-x64.exe" | sha256sum -c -
           stage="dist/ytsumrizer-v$ver"
           mkdir -p "$stage/bin"
           install -m 0755 rust-src/target/x86_64-unknown-linux-musl/release/ytsumrizer "$stage/ytsumrizer"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$stage/"
           cp -a resources "$stage/"
+          # Windows converter build during development; per-platform builds land in the final pin.
+          rm -f "$stage/resources/foton-md-html-converter-x64.exe"
           install -m 0755 payload/srtstripper-musl "$stage/bin/srtstripper"
           tar -czf "dist/ytsumrizer-v$ver-linux-musl.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
@@ -591,6 +638,7 @@ jobs:
           tar -xzf "dist/ytsumrizer-v$ver-linux-musl.tar.gz" -C dist/run
           test -f "dist/run/ytsumrizer-v$ver/resources/screenshot ytsumrizer.png"
           test -f "dist/run/ytsumrizer-v$ver/resources/archify flow ytsumrizer.png"
+          test ! -e "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-x64.exe"
           bin="dist/run/ytsumrizer-v$ver/ytsumrizer"
           file "$bin"
           if ! file "$bin" | grep -Eq 'statically linked|static-pie'; then
@@ -641,11 +689,14 @@ jobs:
             echo "$3  $2" | sha256sum -c -
           }
           get_pinned "$SRTSTRIPPER_URL_BASE/srtstripper-linux-aarch64-musl" payload/srtstripper-musl "$SRTSTRIPPER_LINUX_ARM64_MUSL_SHA256"
+          echo "$MDCONVERTER_SHA256  resources/foton-md-html-converter-x64.exe" | sha256sum -c -
           stage="dist/ytsumrizer-v$ver"
           mkdir -p "$stage/bin"
           install -m 0755 rust-src/target/aarch64-unknown-linux-musl/release/ytsumrizer "$stage/ytsumrizer"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$stage/"
           cp -a resources "$stage/"
+          # Windows converter build during development; per-platform builds land in the final pin.
+          rm -f "$stage/resources/foton-md-html-converter-x64.exe"
           install -m 0755 payload/srtstripper-musl "$stage/bin/srtstripper"
           tar -czf "dist/ytsumrizer-v$ver-linux-arm64-musl.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
@@ -660,6 +711,7 @@ jobs:
           tar -xzf "dist/ytsumrizer-v$ver-linux-arm64-musl.tar.gz" -C dist/run
           test -f "dist/run/ytsumrizer-v$ver/resources/screenshot ytsumrizer.png"
           test -f "dist/run/ytsumrizer-v$ver/resources/archify flow ytsumrizer.png"
+          test ! -e "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-x64.exe"
           bin="dist/run/ytsumrizer-v$ver/ytsumrizer"
           file "$bin"
           if ! file "$bin" | grep -Eq 'statically linked|static-pie'; then
@@ -709,6 +761,7 @@ jobs:
           get_pinned "$SRTSTRIPPER_URL_BASE/srtstripper-macos-arm64" payload/srtstripper-macos "$SRTSTRIPPER_MACOS_SHA256"
           echo "$GPL2_SHA256  rust-src/packaging/GPL-2.0.txt" | shasum -a 256 -c -
           echo "$GPL3_SHA256  rust-src/packaging/GPL-3.0.txt" | shasum -a 256 -c -
+          echo "$MDCONVERTER_SHA256  resources/foton-md-html-converter-x64.exe" | shasum -a 256 -c -
           mkdir -p payload/yt-dlp-macos
           unzip -q payload/yt-dlp_macos.zip -d payload/yt-dlp-macos
           test -f payload/yt-dlp-macos/yt-dlp_macos
@@ -723,6 +776,8 @@ jobs:
           install -m 0755 rust-src/packaging/uninstall-macos.sh "$app/uninstall-macos.sh"
           install -m 0644 README.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md "$app/"
           cp -a resources "$app/"
+          # Windows converter build during development; per-platform builds land in the final pin.
+          rm -f "$app/resources/foton-md-html-converter-x64.exe"
           install -m 0755 payload/yt-dlp-macos/yt-dlp_macos "$app/bin/yt-dlp"
           cp -a payload/yt-dlp-macos/_internal "$app/bin/_internal"
           "$app/bin/yt-dlp" --version
@@ -748,6 +803,9 @@ jobs:
           test "$(grep -c 'ytsumrizer/bin/_internal' dist/pkg-payload.txt)" -ge 100
           grep -q 'ytsumrizer/resources/screenshot ytsumrizer.png' dist/pkg-payload.txt
           grep -q 'ytsumrizer/resources/archify flow ytsumrizer.png' dist/pkg-payload.txt
+          if grep -q 'ytsumrizer/resources/foton-md-html-converter-x64.exe' dist/pkg-payload.txt; then
+            echo "the pkg must not carry the windows converter build"; exit 1
+          fi
           echo "pkg payload carries the onedir tree"
       - name: installer proof - install the pkg, run it, uninstall via the shipped script
         run: |

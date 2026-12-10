@@ -1,15 +1,16 @@
 third-party notices
 ===================
 
-This bundle contains four independently licensed projects. They are separate
+This bundle contains five independently licensed projects. They are separate
 programs that work together because one invokes the other; each keeps its own
 license.
 
-Which of the four are inside a given artifact: the windows zip, the windows
-setup.exe, the windows arm64 zip, the linux glibc tars and the macOS pkg carry
-yt-dlp, ffmpeg and srtstripper; the linux-musl bundles carry ytsumrizer and the
-musl build of srtstripper only - there yt-dlp and ffmpeg come from the system
-package manager (on Alpine, apk add yt-dlp pulls ffmpeg with it).
+Which of the five are inside a given artifact: the windows zip, the windows
+setup.exe and the windows arm64 zip carry yt-dlp, ffmpeg, srtstripper and the
+converter; the linux glibc tars and the macOS pkg carry yt-dlp, ffmpeg and
+srtstripper; the linux-musl bundles carry ytsumrizer and the musl build of
+srtstripper only - there yt-dlp and ffmpeg come from the system package
+manager (on Alpine, apk add yt-dlp pulls ffmpeg with it).
 
 1. ytsumrizer - the menu and the defaults
    MIT License. See LICENSE in this bundle.
@@ -92,3 +93,15 @@ package manager (on Alpine, apk add yt-dlp pulls ffmpeg with it).
      sha256 7d45ac7e02ecefa9647690ec52c3ee61ab36be2c41a32b4813f03af224030781
    The linux-musl bundles ship the musl build; the glibc and macOS builds are
    not present there.
+
+5. foton-md-html-converter - converts each markdown summary to html beside
+   it (the --mdconvert mode)
+   MIT License, copyright 2026 westercoder.
+   https://github.com/chezhenkie/foton-md-html-converter
+   Released as v1.9.0; the pinned build shipped in resources/ in the windows
+   bundles during development:
+   - foton-md-html-converter-x64.exe,
+     sha256 5e1d341856dd74ded2ad7815f85a684dbbf8178f0dbde96cf7c7b977c770e416
+   The non-windows stages exclude the exe until per-platform builds land in
+   the final pin; on those installs the mode reports the converter not
+   found line.
