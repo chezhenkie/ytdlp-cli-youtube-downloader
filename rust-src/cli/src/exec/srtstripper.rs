@@ -115,6 +115,10 @@ fn read_all(reader: &mut (dyn BufRead + Send)) -> String {
     text
 }
 
+/// The strip deadline (P02): far above every legitimate strip, and a
+/// timeout takes the visible no-text path instead of hanging the run.
+const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
 /// One srtstripper run over one file through the spawn seam. Ok carries
 /// the output path from the tool's PASS line; a zero exit without a PASS
 /// line is an error, because the run produced no proof of a written file.
@@ -124,6 +128,30 @@ pub fn run_one(
     input: &str,
     mode: &str,
     spawn: &mut dyn FnMut(&str, &[String]) -> std::io::Result<Spawned>,
+) -> Result<String, String> {
+    let mut kill = super::run::kill_tree_real;
+    run_one_with(
+        binary,
+        input,
+        mode,
+        spawn,
+        RUN_TIMEOUT,
+        &super::run::interrupt_pending,
+        &mut kill,
+    )
+}
+
+/// `run_one` with the wait injected: the deadline, the interrupt
+/// predicate and the tree kill are the caller's, so tests shorten the
+/// deadline instead of waiting out the production one.
+pub fn run_one_with(
+    binary: &str,
+    input: &str,
+    mode: &str,
+    spawn: &mut dyn FnMut(&str, &[String]) -> std::io::Result<Spawned>,
+    timeout: std::time::Duration,
+    interrupted: &dyn Fn() -> bool,
+    kill: &mut dyn FnMut(&mut dyn super::run::ChildHandle),
 ) -> Result<String, String> {
     let mut args: Vec<String> = vec![input.to_string()];
     if let Some(flag) = mode_flag(mode) {
@@ -138,14 +166,25 @@ pub fn run_one(
         mut stderr,
         mut child,
     } = spawned;
-    // both pipes are drained concurrently: a child that fills the 64 KiB
-    // stderr pipe while stdout is still being read would block forever
-    // in a sequential drain and freeze the menu (the download run's two
-    // pump threads do the same)
+    // both pipes are drained concurrently while the child is polled to
+    // its deadline: a child that fills the 64 KiB stderr pipe while
+    // stdout is still being read would block forever in a sequential
+    // drain and freeze the menu (the download run's two pump threads
+    // do the same)
     let stderr_text = std::thread::spawn(move || read_all(stderr.as_mut()));
-    let stdout = read_all(stdout.as_mut());
+    let stdout_text = std::thread::spawn(move || read_all(stdout.as_mut()));
+    let outcome = super::run::wait_bounded(&mut *child, timeout, interrupted, kill);
+    let stdout = stdout_text.join().unwrap_or_default();
     let stderr = stderr_text.join().unwrap_or_default();
-    let rc = child.wait();
+    let rc = match outcome {
+        super::run::BoundedWait::Rc(rc) => rc,
+        super::run::BoundedWait::TimedOut => {
+            return Err(format!("srtstripper failed: timed out after {timeout:?}"));
+        }
+        super::run::BoundedWait::Interrupted => {
+            return Err("srtstripper failed: interrupted".to_string());
+        }
+    };
     if rc != 0 {
         let first = stderr
             .lines()
@@ -270,6 +309,84 @@ mod tests {
             got.unwrap_err()
                 .starts_with("srtstripper failed: could not start")
         );
+    }
+
+    /// A child that never exits until the kill flag lands (P02).
+    struct SleepChild(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl super::super::run::ChildHandle for SleepChild {
+        fn poll(&mut self) -> Option<i64> {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                Some(-9)
+            } else {
+                None
+            }
+        }
+        fn wait(&mut self) -> i64 {
+            -9
+        }
+        fn pid(&self) -> u32 {
+            7
+        }
+    }
+
+    fn sleeping_spawn(
+        killed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> impl FnMut(&str, &[String]) -> std::io::Result<Spawned> {
+        move |_binary: &str, _args: &[String]| {
+            Ok(Spawned {
+                stdout: Box::new(std::io::Cursor::new(Vec::new())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                child: Box::new(SleepChild(killed.clone())),
+            })
+        }
+    }
+
+    #[test]
+    fn a_child_past_the_deadline_is_killed_and_named() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let killed = std::sync::Arc::new(AtomicBool::new(false));
+        let mut spawn = sleeping_spawn(killed.clone());
+        let kill_flag = killed.clone();
+        let mut kill = move |_child: &mut dyn super::super::run::ChildHandle| {
+            kill_flag.store(true, Ordering::SeqCst);
+        };
+        let got = run_one_with(
+            "srtstripper",
+            "x.srt",
+            "text",
+            &mut spawn,
+            std::time::Duration::from_millis(50),
+            &|| false,
+            &mut kill,
+        );
+        assert_eq!(
+            got,
+            Err("srtstripper failed: timed out after 50ms".to_string())
+        );
+        assert!(killed.load(Ordering::SeqCst), "the tree kill ran");
+    }
+
+    #[test]
+    fn an_interrupt_kills_the_child_and_is_named() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let killed = std::sync::Arc::new(AtomicBool::new(false));
+        let mut spawn = sleeping_spawn(killed.clone());
+        let kill_flag = killed.clone();
+        let mut kill = move |_child: &mut dyn super::super::run::ChildHandle| {
+            kill_flag.store(true, Ordering::SeqCst);
+        };
+        let got = run_one_with(
+            "srtstripper",
+            "x.srt",
+            "text",
+            &mut spawn,
+            std::time::Duration::from_secs(60),
+            &|| true,
+            &mut kill,
+        );
+        assert_eq!(got, Err("srtstripper failed: interrupted".to_string()));
+        assert!(killed.load(Ordering::SeqCst), "the tree kill ran");
     }
 
     #[test]

@@ -47,14 +47,42 @@ fn read_all(reader: &mut (dyn BufRead + Send)) -> String {
     text
 }
 
+/// The converter deadline (P02): far above every legitimate
+/// conversion, and a timeout answers an error instead of hanging the
+/// list run.
+const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
 /// One converter run over one file through the spawn seam: the binary
-/// plus `--target <input>`, both pipes drained, then waited on. The
-/// exit code and any output are discarded - existence of the html is
-/// the caller's proof. Err only when the process could not start.
+/// plus `--target <input>`, both pipes drained while the child is
+/// polled to the deadline. The exit code and any output are discarded -
+/// existence of the html is the caller's proof. Err when the process
+/// could not start, timed out, or was interrupted.
 pub fn run_one(
     binary: &str,
     input: &str,
     spawn: &mut dyn FnMut(&str, &[String]) -> std::io::Result<Spawned>,
+) -> Result<(), String> {
+    let mut kill = super::run::kill_tree_real;
+    run_one_with(
+        binary,
+        input,
+        spawn,
+        RUN_TIMEOUT,
+        &super::run::interrupt_pending,
+        &mut kill,
+    )
+}
+
+/// `run_one` with the wait injected: the deadline, the interrupt
+/// predicate and the tree kill are the caller's, so tests shorten the
+/// deadline instead of waiting out the production one.
+pub fn run_one_with(
+    binary: &str,
+    input: &str,
+    spawn: &mut dyn FnMut(&str, &[String]) -> std::io::Result<Spawned>,
+    timeout: std::time::Duration,
+    interrupted: &dyn Fn() -> bool,
+    kill: &mut dyn FnMut(&mut dyn super::run::ChildHandle),
 ) -> Result<(), String> {
     let args = vec!["--target".to_string(), input.to_string()];
     let spawned = match spawn(binary, &args) {
@@ -67,10 +95,17 @@ pub fn run_one(
         mut child,
     } = spawned;
     let stderr_text = std::thread::spawn(move || read_all(stderr.as_mut()));
-    let _ = read_all(stdout.as_mut());
+    let stdout_text = std::thread::spawn(move || read_all(stdout.as_mut()));
+    let outcome = super::run::wait_bounded(&mut *child, timeout, interrupted, kill);
+    let _ = stdout_text.join().unwrap_or_default();
     let _ = stderr_text.join().unwrap_or_default();
-    let _ = child.wait();
-    Ok(())
+    match outcome {
+        super::run::BoundedWait::Rc(_) => Ok(()),
+        super::run::BoundedWait::TimedOut => {
+            Err(format!("mdconvert failed: timed out after {timeout:?}"))
+        }
+        super::run::BoundedWait::Interrupted => Err("mdconvert failed: interrupted".to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -117,6 +152,56 @@ mod tests {
                 vec!["--target".to_string(), "/in/a.md".to_string()]
             )]
         );
+    }
+
+    /// A child that never exits until the kill flag lands (P02).
+    struct SleepChild(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl super::super::run::ChildHandle for SleepChild {
+        fn poll(&mut self) -> Option<i64> {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                Some(-9)
+            } else {
+                None
+            }
+        }
+        fn wait(&mut self) -> i64 {
+            -9
+        }
+        fn pid(&self) -> u32 {
+            7
+        }
+    }
+
+    #[test]
+    fn a_child_past_the_deadline_is_killed_and_named() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let killed = std::sync::Arc::new(AtomicBool::new(false));
+        let spawn_flag = killed.clone();
+        let mut spawn = move |_binary: &str, _args: &[String]| -> std::io::Result<Spawned> {
+            Ok(Spawned {
+                stdout: Box::new(std::io::Cursor::new(Vec::new())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                child: Box::new(SleepChild(spawn_flag.clone())),
+            })
+        };
+        let kill_flag = killed.clone();
+        let mut kill = move |_child: &mut dyn super::super::run::ChildHandle| {
+            kill_flag.store(true, Ordering::SeqCst);
+        };
+        let got = run_one_with(
+            "converter.exe",
+            "a.md",
+            &mut spawn,
+            std::time::Duration::from_millis(50),
+            &|| false,
+            &mut kill,
+        );
+        assert_eq!(
+            got,
+            Err("mdconvert failed: timed out after 50ms".to_string())
+        );
+        assert!(killed.load(Ordering::SeqCst), "the tree kill ran");
     }
 
     #[test]

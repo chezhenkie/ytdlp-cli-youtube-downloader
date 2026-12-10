@@ -9,7 +9,7 @@ use crate::tty;
 use std::io::BufRead;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The child process surface one run uses, split like python's
 /// `proc.stdout` / `proc.stderr` / `proc.poll()` / `proc.wait()`.
@@ -138,7 +138,7 @@ fn spawn_real(binary: &str, opts: &[String]) -> std::io::Result<Spawned> {
 
 /// python `_kill_tree(proc)`: taskkill /F /T on windows, killpg SIGKILL
 /// on posix, then wait (FR-11).
-fn kill_tree_real(child: &mut dyn ChildHandle) {
+pub(super) fn kill_tree_real(child: &mut dyn ChildHandle) {
     let pid = child.pid();
     #[cfg(windows)]
     {
@@ -161,6 +161,42 @@ fn kill_tree_real(child: &mut dyn ChildHandle) {
         let _ = pid;
     }
     child.wait();
+}
+
+/// How a bounded child wait ended: the exit code, the deadline, or the
+/// interrupt predicate.
+pub enum BoundedWait {
+    Rc(i64),
+    TimedOut,
+    Interrupted,
+}
+
+/// Poll `child` to exit under a deadline, the media pass's discipline:
+/// the interrupt predicate is checked every round, expiry or interrupt
+/// kills the tree through `kill`, and a child that exits answers its
+/// code. The caller owns the pipe drains and joins them after this
+/// returns (the kill closes a real child's pipes).
+pub fn wait_bounded(
+    child: &mut dyn ChildHandle,
+    timeout: Duration,
+    interrupted: &dyn Fn() -> bool,
+    kill: &mut dyn FnMut(&mut dyn ChildHandle),
+) -> BoundedWait {
+    let start = Instant::now();
+    loop {
+        if let Some(rc) = child.poll() {
+            return BoundedWait::Rc(rc);
+        }
+        if interrupted() {
+            kill(child);
+            return BoundedWait::Interrupted;
+        }
+        if start.elapsed() >= timeout {
+            kill(child);
+            return BoundedWait::TimedOut;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 static INTERRUPT_SEEN: AtomicBool = AtomicBool::new(false);
