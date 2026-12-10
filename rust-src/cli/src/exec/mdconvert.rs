@@ -35,16 +35,7 @@ pub fn html_path(input: &str) -> String {
 }
 
 fn read_all(reader: &mut (dyn BufRead + Send)) -> String {
-    let mut text = String::new();
-    let mut buf = String::new();
-    loop {
-        buf.clear();
-        match reader.read_line(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => text.push_str(&buf),
-        }
-    }
-    text
+    super::run::read_all_capped(reader, super::run::MAX_HELPER_OUTPUT)
 }
 
 /// The converter deadline (P02): far above every legitimate
@@ -202,6 +193,15 @@ mod tests {
             Err("mdconvert failed: timed out after 50ms".to_string())
         );
         assert!(killed.load(Ordering::SeqCst), "the tree kill ran");
+    }
+
+    /// P03: a spewing converter's output is drained to EOF but kept
+    /// only to the first mebibyte.
+    #[test]
+    fn read_all_keeps_only_the_first_mib() {
+        let mut reader: Box<dyn BufRead + Send> =
+            Box::new(std::io::Cursor::new(vec![b'z'; 5 * 1024 * 1024]));
+        assert_eq!(read_all(&mut *reader).len(), 1024 * 1024);
     }
 
     #[test]

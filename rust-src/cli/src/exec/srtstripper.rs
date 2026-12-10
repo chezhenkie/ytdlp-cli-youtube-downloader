@@ -103,16 +103,7 @@ fn pass_line_path(stdout: &str) -> String {
 }
 
 fn read_all(reader: &mut (dyn BufRead + Send)) -> String {
-    let mut text = String::new();
-    let mut buf = String::new();
-    loop {
-        buf.clear();
-        match reader.read_line(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => text.push_str(&buf),
-        }
-    }
-    text
+    super::run::read_all_capped(reader, super::run::MAX_HELPER_OUTPUT)
 }
 
 /// The strip deadline (P02): far above every legitimate strip, and a
@@ -387,6 +378,26 @@ mod tests {
         );
         assert_eq!(got, Err("srtstripper failed: interrupted".to_string()));
         assert!(killed.load(Ordering::SeqCst), "the tree kill ran");
+    }
+
+    /// P03: a spewing helper's output is drained to EOF but kept only
+    /// to the first mebibyte, and its PASS line still completes the run.
+    #[test]
+    fn a_spewing_stderr_is_drained_capped_and_the_pass_line_lands() {
+        let mut reader: Box<dyn BufRead + Send> =
+            Box::new(std::io::Cursor::new(vec![b'y'; 5 * 1024 * 1024]));
+        assert_eq!(read_all(&mut *reader).len(), 1024 * 1024);
+        let mut spawn = |_binary: &str, _args: &[String]| {
+            Ok(Spawned {
+                stdout: Box::new(std::io::Cursor::new(b"PASS: x -> out.txt\n".to_vec())),
+                stderr: Box::new(std::io::Cursor::new(vec![b'y'; 5 * 1024 * 1024])),
+                child: Box::new(OkChild(0)),
+            })
+        };
+        assert_eq!(
+            run_one("srtstripper", "x.srt", "text", &mut spawn).unwrap(),
+            "out.txt"
+        );
     }
 
     #[test]

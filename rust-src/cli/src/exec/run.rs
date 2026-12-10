@@ -199,6 +199,66 @@ pub fn wait_bounded(
     }
 }
 
+/// One pumped child line kept at most (P03): far above every line
+/// yt-dlp prints, and the rest of an over-long line is discarded to
+/// its newline instead of growing a buffer without bound.
+pub const MAX_PUMP_LINE: usize = 64 * 1024;
+
+/// The offered-track probe's whole stdout kept at most (P03): the
+/// three fields it reads are well under a kilobyte.
+pub const MAX_PROBE_OUTPUT: usize = 64 * 1024;
+
+/// The first bytes kept of a drained helper output (P03): the
+/// stripper and converter print a handful of lines.
+pub const MAX_HELPER_OUTPUT: usize = 1024 * 1024;
+
+/// Read one line into `out`, keeping at most `cap` bytes and consuming
+/// the rest of an over-long line to its newline. Answers whether a
+/// line was read (a final line without a newline counts); false is a
+/// clean EOF with nothing read.
+pub fn read_line_capped(
+    reader: &mut dyn BufRead,
+    out: &mut Vec<u8>,
+    cap: usize,
+) -> std::io::Result<bool> {
+    out.clear();
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(!out.is_empty());
+        }
+        let newline = chunk.iter().position(|&b| b == b'\n').map(|i| i + 1);
+        let take = newline.unwrap_or(chunk.len());
+        if out.len() < cap {
+            let keep = (cap - out.len()).min(take);
+            out.extend_from_slice(&chunk[..keep]);
+        }
+        reader.consume(take);
+        if newline.is_some() {
+            return Ok(true);
+        }
+    }
+}
+
+/// Drain a helper's output to EOF, keeping the first `cap` bytes: the
+/// child never blocks on a full pipe, and the kept text stays bounded.
+pub fn read_all_capped(reader: &mut (dyn BufRead + Send), cap: usize) -> String {
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match std::io::Read::read(reader, &mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if bytes.len() < cap {
+                    let keep = (cap - bytes.len()).min(n);
+                    bytes.extend_from_slice(&buf[..keep]);
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 static INTERRUPT_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Whether a Ctrl+C has been seen since the last download run armed the

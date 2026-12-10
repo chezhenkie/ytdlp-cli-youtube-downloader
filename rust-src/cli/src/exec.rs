@@ -13,7 +13,6 @@ use crate::pytext::{py_repr_str, py_rstrip, py_split_ws, py_strip};
 use crate::resolve::{self, ShapeKind};
 use crate::term::{self, A_AMBER, ascii_safe, c};
 use crate::tty::{self, Out, ReadOutcome, Reader, SharedSink, Stage};
-use std::io::BufRead;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -423,12 +422,7 @@ pub fn run_download(
         let mut codes: Vec<String> = Vec::new();
         let mut reader = stdout;
         let mut buf: Vec<u8> = Vec::with_capacity(512);
-        loop {
-            buf.clear();
-            match reader.read_until(b'\n', &mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
+        while let Ok(true) = run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE) {
             let decoded = String::from_utf8_lossy(&buf);
             let line = py_rstrip(&decoded);
             if let Some(rest) = line.strip_prefix("[download]") {
@@ -464,12 +458,7 @@ pub fn run_download(
         let mut tail: Vec<String> = Vec::new();
         let mut reader = stderr;
         let mut buf: Vec<u8> = Vec::with_capacity(512);
-        loop {
-            buf.clear();
-            match reader.read_until(b'\n', &mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
+        while let Ok(true) = run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE) {
             let decoded = String::from_utf8_lossy(&buf);
             let line = py_rstrip(&decoded);
             if !line.is_empty() {
@@ -695,20 +684,31 @@ fn probe_offered_tracks(binary: &str, url: &str, rt: &mut RunRt) -> OfferProbe {
         let mut lines: Vec<String> = Vec::new();
         let mut reader = stdout;
         let mut buf: Vec<u8> = Vec::with_capacity(256);
-        loop {
-            buf.clear();
-            match reader.read_until(b'\n', &mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
+        let mut kept = 0usize;
+        while let Ok(true) = run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE) {
+            if kept < run::MAX_PROBE_OUTPUT {
+                let keep = (run::MAX_PROBE_OUTPUT - kept).min(buf.len());
+                kept += keep;
+                lines.push(py_rstrip(&String::from_utf8_lossy(&buf[..keep])).to_string());
             }
-            lines.push(py_rstrip(&String::from_utf8_lossy(&buf)).to_string());
         }
         let _ = tx.send(lines);
     });
     std::thread::spawn(move || {
         let mut reader = stderr;
         let mut sink: Vec<u8> = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut reader, &mut sink);
+        let mut buf = [0u8; 8192];
+        loop {
+            match std::io::Read::read(&mut *reader, &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if sink.len() < run::MAX_PUMP_LINE {
+                        let keep = (run::MAX_PUMP_LINE - sink.len()).min(n);
+                        sink.extend_from_slice(&buf[..keep]);
+                    }
+                }
+            }
+        }
     });
     let mut watch = (rt.watch)();
     let stop = loop {
@@ -2352,6 +2352,42 @@ mod tests {
         // the Destination line feeds the title line, not the progress line
         assert_eq!(stage.title().as_deref(), Some("video"));
         assert_eq!(kill_count.get(), 0);
+    }
+
+    /// P03: one 5 MiB single line is kept to the pump cap, and the
+    /// following normal line still parses.
+    #[test]
+    fn a_capped_line_read_bounds_one_line_and_keeps_the_next() {
+        let mut data = vec![b'x'; 5 * 1024 * 1024];
+        data.push(b'\n');
+        data.extend_from_slice(b"next\n");
+        let mut reader: Box<dyn std::io::BufRead + Send> = Box::new(std::io::Cursor::new(data));
+        let mut buf: Vec<u8> = Vec::new();
+        assert!(run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE).unwrap());
+        assert_eq!(buf.len(), run::MAX_PUMP_LINE);
+        assert!(run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE).unwrap());
+        assert_eq!(buf, b"next\n");
+        assert!(!run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE).unwrap());
+    }
+
+    #[test]
+    fn a_five_mib_pumped_line_does_not_swallow_the_next_line() {
+        let mut stdout = vec![b'x'; 5 * 1024 * 1024];
+        stdout.push(b'\n');
+        stdout.extend_from_slice(b"Writing video subtitles to: out/video.en.vtt\n");
+        let kill_count = std::rc::Rc::new(std::cell::Cell::new(0));
+        let (rc, stopped, _err, codes) = scripted_run(
+            stdout,
+            Vec::new(),
+            vec![Some(0)],
+            vec![],
+            false,
+            None,
+            false,
+            kill_count.clone(),
+        );
+        assert_eq!((rc, stopped), (0, false));
+        assert_eq!(codes, vec!["en".to_string()]);
     }
 
     /// The title line comes from the Destination path: the extension and
