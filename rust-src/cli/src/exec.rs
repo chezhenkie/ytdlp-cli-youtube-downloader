@@ -854,6 +854,11 @@ fn retry_offered_tracks(
     rt: &mut RunRt,
 ) -> FallbackEnd {
     let (mut rc, mut err, mut codes, mut files) = (rc_in, err_in, codes_in, 0usize);
+    // Ctrl+C stops the walk before the probe spawn, exactly as escape
+    // does once the probe is running (P29)
+    if (rt.interrupted)() {
+        return FallbackEnd::Stopped(StopKind::Interrupt);
+    }
     let offer = match probe_offered_tracks(binary, url, rt) {
         OfferProbe::Stopped(kind) => return FallbackEnd::Stopped(kind),
         OfferProbe::Missing => {
@@ -1115,6 +1120,11 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
             st2.done(Some(&format!("subtitles - stopped by escape{tail}")));
             return 130;
         }
+        if rc2 == -1 {
+            let tail = stop_cleanup(s, ctx.auto, ctx.root, sub_started);
+            st2.done(Some(&format!("subtitles - cancelled{tail}")));
+            return -1;
+        }
         let mut files = srtstripper::subs_written(&outdir, &sub_before).len();
         // FR-9 fallback: a pass that wrote no file leaves the requested
         // language unserved, which is what YouTube does for generated
@@ -1167,6 +1177,11 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
                     files = fresh;
                 }
             }
+        }
+        if rc2 == -1 {
+            let tail = stop_cleanup(s, ctx.auto, ctx.root, sub_started);
+            st2.done(Some(&format!("subtitles - cancelled{tail}")));
+            return -1;
         }
         if files > 0 {
             let kept = sub_partial_lines(&codes, Some(&err2));
@@ -1455,6 +1470,11 @@ pub fn do_summary_core(
         st.done(Some(&format!("summary - stopped by escape{tail}")));
         return 130;
     }
+    if rc == -1 {
+        let tail = stop_cleanup(s, ctx.auto, ctx.root, sub_started);
+        st.done(Some(&format!("summary - cancelled{tail}")));
+        return -1;
+    }
     let mut paths = srtstripper::subs_written(&outdir, &sub_before);
     // Same FR-9 walk as a download: no subtitle file after the configured
     // pass means the track is not served; offered tracks are tried in
@@ -1499,6 +1519,12 @@ pub fn do_summary_core(
                 paths = srtstripper::subs_written(&outdir, &sub_before);
             }
         }
+    }
+    if rc == -1 {
+        // a cancelled pass never reaches the audio prompt (P29)
+        let tail = stop_cleanup(s, ctx.auto, ctx.root, sub_started);
+        st.done(Some(&format!("summary - cancelled{tail}")));
+        return -1;
     }
     // FR-22: the info field rides every summary pass - the description
     // carries the context and links the text is meant to explain - and
@@ -3203,6 +3229,118 @@ mod tests {
         assert_eq!(calls.len(), 5, "en, probe, de, es, media: {calls:?}");
         assert!(calls[3].1.iter().any(|a| a.contains("es(?:")));
         assert_eq!(slept, 0, "no pause after a non-429 failure");
+    }
+
+    /// P29 walk: one subtitle pass under a scripted Ctrl+C. With
+    /// `after_first_spawn` the flag rises only once the pass spawn is
+    /// recorded (the pass itself ends normally); otherwise it is set
+    /// from the start and the pass polls never finish. Returns
+    /// (rc, spawn calls, printed lines).
+    fn cancelled_pass_run(
+        name: &str,
+        summary: bool,
+        after_first_spawn: bool,
+    ) -> (i32, Vec<(String, Vec<String>)>, String) {
+        let mut world = InstallWorld::new(name, "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        world.probe_answers.push_back(("2026.08.19".to_string(), 0));
+        let lines = Arc::clone(&world.lines);
+        let calls: SpawnCalls = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let seen2 = Arc::clone(&calls);
+        let mut rt = RunRt {
+            spawn: Box::new(move |binary: &str, args: &[String]| {
+                seen.lock()
+                    .unwrap()
+                    .push((binary.to_string(), args.to_vec()));
+                let has = |needle: &str| args.iter().any(|a| a == needle);
+                let (stdout, stderr, rc, polls) = if has("--write-subs") {
+                    (
+                        String::new(),
+                        "ERROR: HTTP Error 429: Too Many Requests\n".to_string(),
+                        1,
+                        vec![Some(1)],
+                    )
+                } else {
+                    (String::new(), String::new(), 0, vec![Some(0)])
+                };
+                let polls = if after_first_spawn { polls } else { vec![None] };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(stderr.into_bytes())),
+                    child: Box::new(ScriptedHandle {
+                        polls: polls.into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(move || {
+                if after_first_spawn {
+                    seen2.lock().unwrap().len() >= 1
+                } else {
+                    true
+                }
+            }),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        let sink = world.sink();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            if summary {
+                do_summary(&s, "https://x/y", &mut ctx, &mut rt)
+            } else {
+                do_download(&s, "https://x/y", &mut ctx, &mut rt)
+            }
+        });
+        let calls = calls.lock().unwrap().clone();
+        let printed = lines.lock().unwrap().join("\n");
+        (rc, calls, printed)
+    }
+
+    /// P29: a Ctrl+C during the subtitle pass ends the download with
+    /// the cancelled verdict and no fallback or media spawn.
+    #[test]
+    fn a_cancelled_subtitle_pass_stops_the_download() {
+        let (rc, calls, printed) = cancelled_pass_run("cancel-sub", false, false);
+        assert_eq!(rc, -1);
+        assert_eq!(calls.len(), 1, "only the subtitle pass: {calls:?}");
+        assert!(printed.contains("subtitles - cancelled"), "{printed}");
+        assert!(!printed.contains("fallback"), "{printed}");
+    }
+
+    /// P29: Ctrl+C raised after the pass but before the retry walk
+    /// makes zero fallback spawns - the probe never spawns.
+    #[test]
+    fn an_interrupt_before_the_probe_makes_no_fallback_spawn() {
+        let (rc, calls, printed) = cancelled_pass_run("cancel-entry", false, true);
+        assert_eq!(rc, -1);
+        assert_eq!(calls.len(), 1, "only the subtitle pass: {calls:?}");
+        assert!(printed.contains("subtitles - cancelled"), "{printed}");
+    }
+
+    /// P29: a cancelled summary pass returns -1 and never shows the
+    /// audio-only prompt.
+    #[test]
+    fn a_cancelled_summary_pass_shows_no_audio_prompt() {
+        let (rc, calls, printed) = cancelled_pass_run("cancel-summary", true, false);
+        assert_eq!(rc, -1);
+        assert_eq!(calls.len(), 1, "only the subtitle pass: {calls:?}");
+        assert!(printed.contains("summary - cancelled"), "{printed}");
+        assert!(
+            !printed.contains("audio only for transcribing"),
+            "{printed}"
+        );
     }
 
     #[test]
