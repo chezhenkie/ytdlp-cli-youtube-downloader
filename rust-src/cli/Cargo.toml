@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "youtube summarizer downloader and agent-skill - user friendly with nice cli"
+description = "youtube summarizer downloader - user friendly with nice cli"
 
 [lib]
 name = "ytsumrizer"

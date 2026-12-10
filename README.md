@@ -1,6 +1,6 @@
 # ytsumrizer
 
-ytsumrizer - youtube summarizer downloader and agent-skill - user friendly with nice cli
+ytsumrizer - youtube summarizer downloader - user friendly with nice cli
 
 A menu-driven wrapper around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Copy a YouTube link, start `ytsumrizer`, press `0`, and the download runs with the saved defaults. The menu holds the container, resolution, audio format, output folder, filename template, subtitle, playlist and update settings; every change is written to `config/settings.json` as it is made.
 
@@ -90,15 +90,20 @@ It fetches the newest release, checks the digest, unpacks to `~/.local/share/yts
 
 ```
 ytsumrizer.exe
-config/settings.json
 bin/yt-dlp.exe
 bin/_internal/
 bin/ffmpeg.exe
 bin/srtstripper.exe
 resources/
+README.md
+CHANGELOG.md
+LICENSE
+THIRD-PARTY-NOTICES.md
+GPL-2.0.txt
+GPL-3.0.txt
 ```
 
-`ytsumrizer.exe` is the program, and `config/settings.json` holds the menu defaults; the file is created on the first run. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
+`ytsumrizer.exe` is the program. `config/settings.json` is not in the bundle; the first run creates it beside the program with the menu defaults. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle. The Windows, Linux glibc and macOS bundles also carry `README.md`, `CHANGELOG.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `GPL-2.0.txt` and `GPL-3.0.txt` beside the program (macOS also carries `uninstall-macos.sh`); the musl bundles carry the four documents without the GPL texts. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
 
 `bin/_internal` is the Python runtime yt-dlp runs on: the interpreter, its standard library, certificates and the modules it imports. yt-dlp is a Python program, so its official build ships that runtime beside the launcher; the installer or archive installs it once, and yt-dlp starts from it directly. It is private to this folder and must stay beside the launcher: nothing is installed system-wide, no background process runs, and removing the folder removes all of it.
 
@@ -137,6 +142,10 @@ The bundled yt-dlp is the official onedir build for the platform. The bundled ff
 | `docs/` | GitHub Pages entry, the published flow and its source JSON |
 | `CHANGELOG.md` | Version history |
 | `RELEASE-NOTES.md` | Sizes and digests of the current release |
+| `LICENSE` | MIT license text shipped in every bundle |
+| `THIRD-PARTY-NOTICES.md` | Bundle licensing and payload pins |
+| `audit/` | The closed audit record |
+| `.github/workflows/` | CI and bundle assembly |
 
 ## Build
 

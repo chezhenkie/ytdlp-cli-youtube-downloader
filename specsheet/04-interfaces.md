@@ -28,14 +28,14 @@ Startup journey: enable ANSI/VT where needed (tty.rs), paint the menu (header "y
  change download location by choosing menu item: 5
  DL location: <resolved folder>
 
-then auto-update check (FR-13) and first save. The menu never disappears: everything paints under it, nothing prints beyond the hint block, item-11 entry lines, and stage/verdict lines (`main_menu`, menu.rs).
+then auto-update check (FR-13) and first save. The menu never disappears: everything paints under it, nothing prints beyond the hint block, item-1 entry lines, and stage/verdict lines (`main_menu`, menu.rs).
 
 Primary flow (single url): prompt accepts text; first http(s) substring is the url (before any number is consulted) - when no url is present, text goes to `act()`; on a real tty a bare 0 goes there at the keypress with no enter (FR-17's quick-key read; piped and scripted reads keep the 0-then-enter line path); do_download per FR-7: preflight freeze, then the spinner stage with live progress, then exactly one of three justified verdicts: finished (plus "... <name> (<MB>)" file line via `newest_since`, 2 s slack), failed (full error line), or stopped-by-escape (partial cleanup count). States covered: not a url (message),
 yt-dlp missing (guidance), yt-dlp fails its check (frozen rc), no ffmpeg (single-file fallback per FR-14), success, failure (always ends in a readable frozen line), escape (kill + clean). Stage lines persist until the next url, menu pick, repaint or escape (the results/dirty management in `main_menu`).
 
 Batch flow (item 1): FR-12 above; the mode question comes before any url (enter = 0, unknown repeats, escape returns), then states: empty entry closes and starts, a pasted line may carry several urls, escape returns without downloads, bad line marked and skipped, per-url header line, batch aborted by escape only.
 
-Updaters (items 13/14): FR-13; states: current version ("already current"), newer version offered with enter = no, network down (silent or, when forced, one explanatory line), older published file (no version found message when forced).
+Updaters (items 12/13): FR-13; states: current version ("already current"), newer version offered with enter = no, network down (silent or, when forced, one explanatory line), older published file (no version found message when forced).
 
 Settings flows (items) each end in: new value shown, a hold read, menu repaint; item 11 restores DEFAULTS and answers "defaults restored"; item 14 saves and prints the settings path (the quit path).
 

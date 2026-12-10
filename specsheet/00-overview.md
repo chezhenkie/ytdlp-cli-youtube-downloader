@@ -2,7 +2,7 @@
 
 ## Header
 
-- Title: ytsumrizer - youtube summarizer downloader and agent-skill, a text-menu wrapper around yt-dlp.
+- Title: ytsumrizer - youtube summarizer downloader, a text-menu wrapper around yt-dlp.
 - Purpose: one source of truth for what the product is and does, written and reviewed per specsheet-design-and-review-manual.md (the design and review manual, held outside this repo). Reading this file and the code should require no other conversation.
 - Stakeholders: consumers of the public repo and the release bundles; yt-dlp and ffmpeg upstreams as read-only dependencies.
 - Approvers: every gate is approved before it closes.
