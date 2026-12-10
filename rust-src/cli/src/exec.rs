@@ -1174,25 +1174,26 @@ fn strip_subtitles(
         st.done(None);
         return;
     }
-    strip_files(&binary, &paths, &mode, &mut st, rt);
+    let _ = strip_files(&binary, &paths, &mode, &mut st, rt);
 }
 
 /// One strip pass over the given subtitle files: one spawn per file
 /// through `RunRt.spawn`, the tool's PASS path reported on the stage.
-/// Returns how many runs answered Ok (the tool wrote a stripped copy).
+/// Returns the PASS output paths of the runs that answered Ok (the tool
+/// wrote a stripped copy), in file order.
 fn strip_files(
     binary: &str,
     paths: &[String],
     mode: &str,
     st: &mut Stage,
     rt: &mut RunRt,
-) -> usize {
-    let mut written = 0;
+) -> Vec<String> {
+    let mut written: Vec<String> = Vec::new();
     for path in paths {
         match srtstripper::run_one(binary, path, mode, &mut rt.spawn) {
             Ok(out_path) => {
                 st.done(Some(&format!("srt timecode stripper - {out_path}")));
-                written += 1;
+                written.push(out_path);
             }
             Err(text) => st.done(Some(&text)),
         }
@@ -1228,7 +1229,7 @@ fn summary_lang_code(s: &Obj) -> String {
 /// cue is still a text file: the alpha name the stripper would have
 /// written, with one line saying no subtitles were available. The stem
 /// comes from the fresh description sidecar; without one it is `summary`.
-fn write_no_subs_alpha(folder: &str, descriptions: &[String], s: &Obj) {
+fn write_no_subs_alpha(folder: &str, descriptions: &[String], s: &Obj) -> String {
     let stem = descriptions
         .first()
         .and_then(|path| std::path::Path::new(path).file_stem())
@@ -1236,18 +1237,76 @@ fn write_no_subs_alpha(folder: &str, descriptions: &[String], s: &Obj) {
         .unwrap_or_else(|| "summary".to_string());
     let name = format!("{stem}.{} - alpha.txt", summary_lang_code(s));
     let path = resolve::py_path_join(folder, &name);
-    let _ = std::fs::write(path, "no subtitles available\n");
+    let _ = std::fs::write(&path, "no subtitles available\n");
+    path
 }
 
-/// `do_summary` (FR-22): the summary grab behind the `s` key. The
-/// subtitle pass runs first and the fresh files go through the srt
-/// stripper in its text mode, whatever the strip settings say. When that
-/// path leaves no text the run asks whether to download the audio only
-/// for transcribing; on a yes the audio pass runs as a single video in
-/// the configured audio format, built from a copy of the settings so the
-/// stored playlist stays untouched. Returns the same rc shape as
-/// do_download; 130 stops the run.
-pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> i32 {
+/// Copy one summary run's files into the copy folder under their
+/// existing basenames: the folder is created, an existing destination
+/// is overwritten, and a destination that is the source file itself
+/// (the copy folder is the downloads folder) prints its line without a
+/// physical copy. One "copied - <path>" line per file. Returns false
+/// when the folder could not be created or a copy failed; the failure
+/// line names the copy folder.
+fn copy_summary_files(files: &[String], copy_to: &str, ctx: &mut DownloadCtx) -> bool {
+    if std::fs::create_dir_all(copy_to).is_err() {
+        print_out(&ctx.sink, &format!("summary - could not copy to {copy_to}"));
+        return false;
+    }
+    let mut ok = true;
+    for source in files {
+        let Some(name) = std::path::Path::new(source)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+        else {
+            ok = false;
+            continue;
+        };
+        let dest = resolve::py_path_join(copy_to, &name);
+        let same_file = match (std::fs::canonicalize(source), std::fs::canonicalize(&dest)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        if !same_file && std::fs::copy(source, &dest).is_err() {
+            ok = false;
+            continue;
+        }
+        print_out(
+            &ctx.sink,
+            &format!("copied - {}", resolve::path_render(&dest)),
+        );
+    }
+    if !ok {
+        print_out(&ctx.sink, &format!("summary - could not copy to {copy_to}"));
+    }
+    ok
+}
+
+/// How one summary run is driven: the menu key asks about the audio
+/// pass and copies nothing; the `-s` CLI mode never asks and copies
+/// the run's alpha and description files into `copy_to`.
+pub struct SummaryOpts {
+    pub interactive: bool,
+    pub copy_to: Option<String>,
+}
+
+/// The summary core (FR-22): the grab behind the `s` key and the `-s`
+/// CLI mode. The subtitle pass runs first and the fresh files go
+/// through the srt stripper in its text mode, whatever the strip
+/// settings say. The interactive variant offers the audio-only pass
+/// when that path leaves no text; the non-interactive variant never
+/// asks, copies the alpha and description files it wrote into the
+/// copy folder, and ends rc 1 when no text landed. On a yes the audio
+/// pass runs as a single video in the configured audio format, built
+/// from a copy of the settings so the stored playlist stays untouched.
+/// Returns the same rc shape as do_download; 130 stops the run.
+pub fn do_summary_core(
+    s: &Obj,
+    url: &str,
+    ctx: &mut DownloadCtx,
+    rt: &mut RunRt,
+    opts: &SummaryOpts,
+) -> i32 {
     let low = url.to_lowercase();
     if !(low.starts_with("http://") || low.starts_with("https://")) {
         print_out(&ctx.sink, &format!("not a URL: {}", py_repr_str(url)));
@@ -1350,6 +1409,7 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     let descriptions = rename_fresh_descriptions(&outdir, &desc_before);
     let mut info_saved = !descriptions.is_empty();
     let mut text_saved = false;
+    let mut alpha_files: Vec<String> = Vec::new();
     if rc == 0 {
         if paths.is_empty() {
             st.done(Some("summary - no subtitles available"));
@@ -1362,13 +1422,17 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
                     let mut st2 =
                         tty::dot_stage("summary - text stripper", ctx.use_color, ctx.sink.clone());
                     st2.start();
-                    let written = strip_files(&stripper, &paths, "text", &mut st2, rt);
-                    if written > 0 {
+                    alpha_files = strip_files(&stripper, &paths, "text", &mut st2, rt);
+                    if !alpha_files.is_empty() {
                         st2.done(Some("summary - text saved"));
                         text_saved = true;
                     }
                 }
-                None => st.done(Some("summary - text stripper not found (bin/ or PATH)")),
+                None => {
+                    if opts.interactive {
+                        st.done(Some("summary - text stripper not found (bin/ or PATH)"));
+                    }
+                }
             }
         }
     } else {
@@ -1389,13 +1453,37 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
                 ),
             );
         }
+        if let Some(copy_to) = &opts.copy_to {
+            let mut files = alpha_files.clone();
+            files.extend(descriptions.iter().cloned());
+            if !copy_summary_files(&files, copy_to, ctx) {
+                drop_temp_dir_force(s, ctx.auto, ctx.root);
+                return 1;
+            }
+        }
         drop_temp_dir_force(s, ctx.auto, ctx.root);
         return 0;
     }
 
     // the agent's cue: a text file even when there was nothing to strip
     if paths.is_empty() {
-        write_no_subs_alpha(&outdir, &descriptions, s);
+        let placeholder = write_no_subs_alpha(&outdir, &descriptions, s);
+        if let Some(copy_to) = &opts.copy_to {
+            print_out(
+                &ctx.sink,
+                "summary - no text available (copied placeholder)",
+            );
+            let mut files = vec![placeholder];
+            files.extend(descriptions.iter().cloned());
+            let _ = copy_summary_files(&files, copy_to, ctx);
+            drop_temp_dir_force(s, ctx.auto, ctx.root);
+            return 1;
+        }
+    } else if let Some(copy_to) = &opts.copy_to {
+        print_out(&ctx.sink, "summary - text stripper produced no text");
+        let _ = copy_summary_files(&descriptions, copy_to, ctx);
+        drop_temp_dir_force(s, ctx.auto, ctx.root);
+        return 1;
     }
 
     // No text means no summary. The audio-only run is offered, never
@@ -1484,6 +1572,53 @@ pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> 
     }
     drop_temp_dir_force(s, ctx.auto, ctx.root);
     0
+}
+
+/// The menu `s` key: the interactive core with no copy folder. The
+/// stored settings are never written.
+pub fn do_summary(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) -> i32 {
+    do_summary_core(
+        s,
+        url,
+        ctx,
+        rt,
+        &SummaryOpts {
+            interactive: true,
+            copy_to: None,
+        },
+    )
+}
+
+/// The `-s` CLI list: every url in order through the non-interactive
+/// core copying into `copy_to`. "url i of n" prints when there is more
+/// than one; 130 and -1 stop the list at once and become its code;
+/// every other nonzero rc is recorded, the list continues, and the
+/// first recorded nonzero is the final code (0 when none was).
+pub fn do_summary_list(
+    s: &Obj,
+    urls: &[String],
+    copy_to: &str,
+    ctx: &mut DownloadCtx,
+    rt: &mut RunRt,
+) -> i32 {
+    let opts = SummaryOpts {
+        interactive: false,
+        copy_to: Some(copy_to.to_string()),
+    };
+    let mut first_nonzero = 0;
+    for (index, url) in urls.iter().enumerate() {
+        if urls.len() > 1 {
+            print_out(&ctx.sink, &format!("url {} of {}", index + 1, urls.len()));
+        }
+        let rc = do_summary_core(s, url, ctx, rt, &opts);
+        if rc == 130 || rc == -1 {
+            return rc;
+        }
+        if first_nonzero == 0 && rc != 0 {
+            first_nonzero = rc;
+        }
+    }
+    first_nonzero
 }
 
 #[cfg(test)]
@@ -2684,6 +2819,465 @@ mod tests {
         assert!(
             std::path::Path::new(&resolve::py_path_join(&outdir, "video.txt")).exists(),
             "the description landed as .txt"
+        );
+    }
+
+    /// The `-s` mode copies the stripped alpha and the description
+    /// text into the copy folder (creating it) and leaves the
+    /// originals in the downloads folder untouched.
+    #[test]
+    fn summary_list_copies_alpha_and_description_without_moving() {
+        let mut world = InstallWorld::new("summary-copy", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "srtstripper"), b"x").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let copy_to = resolve::py_path_join(&world.dir, "ws-copy");
+        let sub = resolve::py_path_join(&outdir, "video.en.srt");
+        let alpha = resolve::py_path_join(&outdir, "video.en - alpha.txt");
+        let sub_for_yt = sub.clone();
+        let alpha_for_strip = alpha.clone();
+        let outdir2 = outdir.clone();
+        let mut rt = RunRt {
+            spawn: Box::new(move |binary: &str, args: &[String]| {
+                let (stdout, rc) = if binary.ends_with("srtstripper") {
+                    std::fs::write(&alpha_for_strip, b"stripped text\n").unwrap();
+                    (
+                        format!(
+                            "PASS: mode=default, wrote 2 lines from 4 input lines -> {alpha_for_strip}\n"
+                        ),
+                        0,
+                    )
+                } else {
+                    if args.iter().any(|a| a == "--write-description") {
+                        std::fs::write(
+                            resolve::py_path_join(&outdir2, "video.description"),
+                            "links and context\n",
+                        )
+                        .unwrap();
+                    }
+                    std::fs::write(&sub_for_yt, b"1\n").unwrap();
+                    (String::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        let sink = world.sink();
+        let copy_to_for_call = copy_to.clone();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_summary_list(
+                &s,
+                &["https://x/y".to_string()],
+                &copy_to_for_call,
+                &mut ctx,
+                &mut rt,
+            )
+        });
+        assert_eq!(rc, 0);
+        let copied_alpha = resolve::py_path_join(&copy_to, "video.en - alpha.txt");
+        assert_eq!(
+            std::fs::read_to_string(&copied_alpha).unwrap(),
+            "stripped text\n",
+            "the copy folder was created and holds the alpha copy"
+        );
+        assert_eq!(
+            std::fs::read_to_string(resolve::py_path_join(&copy_to, "video.txt")).unwrap(),
+            "links and context\n"
+        );
+        assert!(std::path::Path::new(&alpha).exists(), "the original stays");
+        assert!(
+            std::path::Path::new(&resolve::py_path_join(&outdir, "video.txt")).exists(),
+            "the description original stays"
+        );
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains(&format!("copied - {copied_alpha}")),
+            "{printed}"
+        );
+        assert!(
+            printed.contains(&format!(
+                "copied - {}",
+                resolve::py_path_join(&copy_to, "video.txt")
+            )),
+            "{printed}"
+        );
+        assert!(
+            !printed.contains("audio only for transcribing"),
+            "{printed}"
+        );
+        assert_eq!(config::get(&s, "run_mode"), None, "settings untouched");
+    }
+
+    /// The `-s` mode with no subtitle file copies the placeholder
+    /// alpha and the description, ends rc 1, and never asks.
+    #[test]
+    fn summary_list_no_text_copies_the_placeholder() {
+        let mut world = InstallWorld::new("summary-copy-none", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        world.probe_answers.push_back(("2026.08.19".to_string(), 0));
+        let lines = Arc::clone(&world.lines);
+        let copy_to = resolve::py_path_join(&world.dir, "ws-copy");
+        let outdir2 = outdir.clone();
+        let calls: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let mut rt = RunRt {
+            spawn: Box::new(move |_binary: &str, args: &[String]| {
+                seen.lock().unwrap().push(args.to_vec());
+                let has = |needle: &str| args.iter().any(|a| a == needle);
+                let (stdout, stderr, rc) = if has("--print") {
+                    ("NA\n".to_string(), Vec::new(), 0)
+                } else if has("--write-subs") {
+                    std::fs::write(
+                        resolve::py_path_join(&outdir2, "video.description"),
+                        "links and context\n",
+                    )
+                    .unwrap();
+                    (
+                        String::new(),
+                        b"ERROR: no subtitles for that video\n".to_vec(),
+                        1,
+                    )
+                } else {
+                    (String::new(), Vec::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(stderr)),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        let sink = world.sink();
+        let copy_to_for_call = copy_to.clone();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_summary_list(
+                &s,
+                &["https://x/y".to_string()],
+                &copy_to_for_call,
+                &mut ctx,
+                &mut rt,
+            )
+        });
+        assert_eq!(rc, 1);
+        let copied_alpha = resolve::py_path_join(&copy_to, "video.en - alpha.txt");
+        assert_eq!(
+            std::fs::read_to_string(&copied_alpha).unwrap(),
+            "no subtitles available\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(resolve::py_path_join(&copy_to, "video.txt")).unwrap(),
+            "links and context\n"
+        );
+        assert!(
+            std::path::Path::new(&resolve::py_path_join(&outdir, "video.en - alpha.txt")).exists(),
+            "the placeholder original stays in the downloads folder"
+        );
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("summary - no text available (copied placeholder)"),
+            "{printed}"
+        );
+        assert!(
+            printed.contains(&format!("copied - {copied_alpha}")),
+            "{printed}"
+        );
+        assert!(
+            !printed.contains("audio only for transcribing"),
+            "{printed}"
+        );
+        let calls = calls.lock().unwrap().clone();
+        assert!(
+            !calls.iter().any(|args| args.iter().any(|a| a == "-x")),
+            "no audio pass in the non-interactive mode: {calls:?}"
+        );
+    }
+
+    /// The `-s` mode with subtitle files but no stripper copies the
+    /// description only and ends rc 1 with the produced-no-text line.
+    #[test]
+    fn summary_list_without_a_stripper_copies_the_description_only() {
+        let mut world = InstallWorld::new("summary-strip-miss-copy", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        world.probe_answers.push_back(("2026.08.19".to_string(), 0));
+        let lines = Arc::clone(&world.lines);
+        let copy_to = resolve::py_path_join(&world.dir, "ws-copy");
+        let sub = resolve::py_path_join(&outdir, "video.en.srt");
+        let sub_for_yt = sub.clone();
+        let outdir2 = outdir.clone();
+        let mut rt = RunRt {
+            spawn: Box::new(move |_binary: &str, args: &[String]| {
+                if args.iter().any(|a| a == "--write-description") {
+                    std::fs::write(
+                        resolve::py_path_join(&outdir2, "video.description"),
+                        "links and context\n",
+                    )
+                    .unwrap();
+                }
+                std::fs::write(&sub_for_yt, b"1\n").unwrap();
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(Vec::new())),
+                    stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(0)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        let sink = world.sink();
+        let copy_to_for_call = copy_to.clone();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_summary_list(
+                &s,
+                &["https://x/y".to_string()],
+                &copy_to_for_call,
+                &mut ctx,
+                &mut rt,
+            )
+        });
+        assert_eq!(rc, 1);
+        assert_eq!(
+            std::fs::read_to_string(resolve::py_path_join(&copy_to, "video.txt")).unwrap(),
+            "links and context\n"
+        );
+        assert!(
+            !std::path::Path::new(&resolve::py_path_join(&copy_to, "video.en - alpha.txt"))
+                .exists(),
+            "no alpha copy without a stripper"
+        );
+        assert!(
+            !std::path::Path::new(&resolve::py_path_join(&outdir, "video.en - alpha.txt")).exists(),
+            "no placeholder either: subtitle files landed"
+        );
+        assert!(std::path::Path::new(&sub).exists(), "the subtitle stays");
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("summary - text stripper produced no text"),
+            "{printed}"
+        );
+        assert!(!printed.contains("text saved"), "{printed}");
+        assert!(!printed.contains("text stripper not found"), "{printed}");
+    }
+
+    /// The copy helper creates the folder, overwrites a destination,
+    /// prints its line for the source itself, and reports a folder
+    /// that cannot be created.
+    #[test]
+    fn copy_summary_files_creates_overwrites_and_skips_the_source_itself() {
+        let mut world = InstallWorld::new("summary-copy-helper", "linux");
+        let lines = Arc::clone(&world.lines);
+        let src_dir = resolve::py_path_join(&world.dir, "src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        let source = resolve::py_path_join(&src_dir, "a.txt");
+        std::fs::write(&source, b"new\n").unwrap();
+        let made = resolve::py_path_join(&world.dir, "made");
+        let blocker = resolve::py_path_join(&world.dir, "blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        let sink = world.sink();
+        with_ctx!(&mut world, sink, |ctx| {
+            let src_dir = resolve::py_path_join(ctx.root, "src");
+            let source = resolve::py_path_join(&src_dir, "a.txt");
+            let made = resolve::py_path_join(ctx.root, "made");
+            let blocker = resolve::py_path_join(ctx.root, "blocker");
+            assert!(copy_summary_files(
+                std::slice::from_ref(&source),
+                &made,
+                &mut ctx
+            ));
+            let dest = resolve::py_path_join(&made, "a.txt");
+            assert_eq!(std::fs::read_to_string(&dest).unwrap(), "new\n");
+            std::fs::write(&dest, b"old\n").unwrap();
+            std::fs::write(&source, b"newer\n").unwrap();
+            assert!(copy_summary_files(
+                std::slice::from_ref(&source),
+                &made,
+                &mut ctx
+            ));
+            assert_eq!(std::fs::read_to_string(&dest).unwrap(), "newer\n");
+            // the copy folder is the source folder: a line, no copy
+            assert!(copy_summary_files(
+                std::slice::from_ref(&source),
+                &src_dir,
+                &mut ctx
+            ));
+            assert_eq!(std::fs::read_to_string(&source).unwrap(), "newer\n");
+            assert!(!copy_summary_files(&[source], &blocker, &mut ctx));
+        });
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains(&format!(
+                "copied - {}",
+                resolve::py_path_join(&made, "a.txt")
+            )),
+            "{printed}"
+        );
+        assert!(
+            printed.contains(&format!("summary - could not copy to {blocker}")),
+            "{printed}"
+        );
+    }
+
+    /// The `-s` list continues past a no-text url (rc 1 recorded) and
+    /// the first nonzero rc is the final code.
+    #[test]
+    fn summary_list_continues_after_a_no_text_url() {
+        let mut world = InstallWorld::new("summary-list-two", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "srtstripper"), b"x").unwrap();
+        world.probe_answers.push_back(("2026.08.19".to_string(), 0));
+        let lines = Arc::clone(&world.lines);
+        let copy_to = resolve::py_path_join(&world.dir, "ws-copy");
+        let outdir2 = outdir.clone();
+        let calls: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let mut rt = RunRt {
+            spawn: Box::new(move |binary: &str, args: &[String]| {
+                seen.lock().unwrap().push(args.to_vec());
+                let has = |needle: &str| args.iter().any(|a| a == needle);
+                let (stdout, stderr, rc) = if binary.ends_with("srtstripper") {
+                    let input = &args[0];
+                    let alpha = format!(
+                        "{} - alpha.txt",
+                        input.strip_suffix(".srt").unwrap_or(input)
+                    );
+                    std::fs::write(&alpha, b"stripped\n").unwrap();
+                    (
+                        format!("PASS: mode=default, wrote 1 lines -> {alpha}\n"),
+                        Vec::new(),
+                        0,
+                    )
+                } else if has("--print") {
+                    ("NA\n".to_string(), Vec::new(), 0)
+                } else if has("--write-subs") && args.iter().any(|a| a == "https://x/one") {
+                    std::fs::write(
+                        resolve::py_path_join(&outdir2, "one.description"),
+                        "one links\n",
+                    )
+                    .unwrap();
+                    (
+                        String::new(),
+                        b"ERROR: no subtitles for that video\n".to_vec(),
+                        1,
+                    )
+                } else if has("--write-subs") {
+                    std::fs::write(resolve::py_path_join(&outdir2, "two.en.srt"), b"1\n").unwrap();
+                    std::fs::write(
+                        resolve::py_path_join(&outdir2, "two.description"),
+                        "two links\n",
+                    )
+                    .unwrap();
+                    (String::new(), Vec::new(), 0)
+                } else {
+                    (String::new(), Vec::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(stderr)),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        let sink = world.sink();
+        let copy_to_for_call = copy_to.clone();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_summary_list(
+                &s,
+                &["https://x/one".to_string(), "https://x/two".to_string()],
+                &copy_to_for_call,
+                &mut ctx,
+                &mut rt,
+            )
+        });
+        assert_eq!(rc, 1, "the first nonzero rc is the final code");
+        assert_eq!(
+            std::fs::read_to_string(resolve::py_path_join(&copy_to, "one.en - alpha.txt")).unwrap(),
+            "no subtitles available\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(resolve::py_path_join(&copy_to, "two.en - alpha.txt")).unwrap(),
+            "stripped\n",
+            "the second url ran after the first one's rc 1"
+        );
+        assert!(std::path::Path::new(&resolve::py_path_join(&copy_to, "one.txt")).exists());
+        assert!(std::path::Path::new(&resolve::py_path_join(&copy_to, "two.txt")).exists());
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(printed.contains("url 1 of 2"), "{printed}");
+        assert!(printed.contains("url 2 of 2"), "{printed}");
+        assert_eq!(config::get(&s, "run_mode"), None, "settings untouched");
+        let calls = calls.lock().unwrap().clone();
+        assert!(
+            calls
+                .iter()
+                .any(|args| args.len() == 1 && args[0].ends_with("two.en.srt")),
+            "the stripper ran for the second url: {calls:?}"
         );
     }
 

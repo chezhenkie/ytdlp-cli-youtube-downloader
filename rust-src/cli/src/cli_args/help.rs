@@ -61,7 +61,7 @@ pub fn format_usage(prog: &str, width: i64) -> String {
     let prefix = "usage: ";
     let opt_parts: Vec<String> = OPTIONS.iter().map(usage_part).collect();
     let opt_usage = opt_parts.join(" ");
-    let pos_usage = "[url]";
+    let pos_usage = "[url ...]";
     let usage = format!("{prog} {opt_usage} {pos_usage}");
     let text_width = width;
     let prefix_len = prefix.chars().count() as i64;

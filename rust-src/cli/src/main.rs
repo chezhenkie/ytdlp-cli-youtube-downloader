@@ -83,14 +83,37 @@ fn run() -> Result<ExitCode, String> {
             &shared,
         ));
     }
-    if let Some(url) = &invocation.url
+    if invocation.summary
+        && let Some(copy_to) = &invocation.copy_to
+    {
+        // the parser rejected every combination beside this mode, and
+        // apply_overrides never runs here: stored settings are untouched
+        return Ok(run_summary_list(
+            &settings,
+            &invocation.urls,
+            copy_to,
+            &root,
+            is_windows,
+            use_color,
+            &shared,
+        ));
+    }
+    if invocation.urls.len() == 1
         && !invocation.menu
+        && !invocation.summary
+        && !invocation.mdconvert
+        && !invocation.convertok
     {
         // the overrides belong to this run; the menu path never sees them,
         // so a saved settings file cannot pick up a transient mode or path
         apply_overrides(&mut settings, &invocation);
         return Ok(run_quick(
-            &settings, url, &root, is_windows, use_color, &shared,
+            &settings,
+            &invocation.urls[0],
+            &root,
+            is_windows,
+            use_color,
+            &shared,
         ));
     }
     run_menu(settings, &root, is_windows, use_color, &config_path, shared)
@@ -239,6 +262,53 @@ fn run_quick(
     // python's `sys.exit(rc)`: -1 lands as 255 on posix and 0xFFFFFFFF
     // on windows (measured 2026-10-15)
     std::process::exit(rc);
+}
+
+/// The `-s/--summary` list mode: every url through the non-interactive
+/// summary core into the copy folder; the final code is the list's
+/// first nonzero rc (130 and -1 stop and map like the quick path).
+fn run_summary_list(
+    settings: &Obj,
+    urls: &[String],
+    copy_to: &str,
+    root: &str,
+    is_windows: bool,
+    use_color: bool,
+    shared: &tty::SharedOut,
+) -> ExitCode {
+    let env = resolve::env_map_from_process();
+    let home = resolve::home_from_env(&env).unwrap_or_default();
+    let (win_desktop, win_downloads) = shell_folders(&env);
+    let auto = resolve::auto_outdir_lookup(
+        is_windows,
+        win_desktop.as_deref(),
+        win_downloads.as_deref(),
+        &home,
+        &env,
+    )
+    .ok()
+    .flatten();
+    let mut out = shared.clone();
+    let mut reader = tty::TtyReader::new();
+    let cache = std::rc::Rc::new(std::cell::RefCell::new(resolve::VersionCache::default()));
+    let mut probe = probe_closure(&cache);
+    let which_memo = std::rc::Rc::new(std::cell::RefCell::new(WhichHits::new()));
+    let mut which = which_closure(&which_memo);
+    let mut ctx = exec::DownloadCtx {
+        root,
+        is_windows,
+        use_color,
+        stdin_tty: tty::stdin_is_tty(),
+        sink: shared.sink(),
+        out: &mut out,
+        reader: &mut reader,
+        auto: auto.as_deref(),
+        probe: &mut probe,
+        which: &mut which,
+    };
+    let mut rt = exec::RunRt::real();
+    let rc = exec::do_summary_list(settings, urls, copy_to, &mut ctx, &mut rt);
+    ExitCode::from(rc as u8)
 }
 
 /// `probe_version` behind python's one module memo: an Rc of the cache

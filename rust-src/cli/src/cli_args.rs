@@ -15,7 +15,8 @@
 //! port; the width sweep 11..=200 is digest-pinned against the reference).
 //!
 //! Schema in `_actions` order: help, url, audio, format, resolution, af,
-//! outdir, template, subs, playlist, menu, check, update, selftest.
+//! outdir, template, subs, playlist, menu, check, update, selftest,
+//! summary, copy-to, mdconvert, convertok.
 
 use crate::config::{AUDIO_FORMATS, CONTAINERS, RESOLUTIONS};
 use crate::pytext::py_repr_str;
@@ -38,6 +39,10 @@ enum Dest {
     Check,
     Update,
     Selftest,
+    Summary,
+    CopyTo,
+    Mdconvert,
+    Convertok,
 }
 
 #[derive(Clone, Copy)]
@@ -158,12 +163,44 @@ const OPTIONS: &[OptionDef] = &[
         help: "run built-in logic tests",
         dest: Dest::Selftest,
     },
+    OptionDef {
+        names: &["-s", "--summary"],
+        takes_value: false,
+        choices: None,
+        metavar: "",
+        help: "stripped summary text for each URL, requires --copy-to",
+        dest: Dest::Summary,
+    },
+    OptionDef {
+        names: &["--copy-to"],
+        takes_value: true,
+        choices: None,
+        metavar: "COPY_TO",
+        help: "folder that receives the summary copies, requires -s",
+        dest: Dest::CopyTo,
+    },
+    OptionDef {
+        names: &["-md", "--mdconvert"],
+        takes_value: false,
+        choices: None,
+        metavar: "",
+        help: "convert each markdown file to html beside it",
+        dest: Dest::Mdconvert,
+    },
+    OptionDef {
+        names: &["--convertok"],
+        takes_value: false,
+        choices: None,
+        metavar: "",
+        help: "delete the downloads-folder files for the given paths",
+        dest: Dest::Convertok,
+    },
 ];
 
 /// The parsed namespace (python's `argparse.Namespace` fields).
 #[derive(Default, Debug, PartialEq)]
 pub struct Invocation {
-    pub url: Option<String>,
+    pub urls: Vec<String>,
     pub audio: bool,
     pub format: Option<String>,
     pub resolution: Option<String>,
@@ -176,6 +213,10 @@ pub struct Invocation {
     pub check: bool,
     pub update: bool,
     pub selftest: bool,
+    pub summary: bool,
+    pub copy_to: Option<String>,
+    pub mdconvert: bool,
+    pub convertok: bool,
 }
 
 /// One parse outcome: the namespace, the help text (stdout, exit 0), or
@@ -279,7 +320,8 @@ fn classify(token: &str) -> TokenClass {
                     // argparse: sep '' and the raw tail (which may hold '=')
                     cands.push((i, Some((short_explicit.clone(), false))));
                     names.push(name);
-                } else if name.starts_with(prefix) {
+                } else if name.starts_with("--") && name.starts_with(prefix) {
+                    // short options never abbreviate: "-m" cannot stand for "-md"
                     cands.push((i, explicit.clone()));
                     names.push(name);
                 }
@@ -347,20 +389,10 @@ pub fn parse(prog: &str, args: &[String], width: i64) -> Outcome {
     while i < n {
         match &classes[i] {
             TokenClass::Terminator => {
-                if parsed.url.is_none() && matches!(classes.get(i + 1), Some(TokenClass::Argument))
-                {
-                    parsed.url = Some(args[i + 1].clone());
-                    i += 2;
-                } else {
-                    i += 1;
-                }
+                i += 1;
             }
             TokenClass::Argument => {
-                if parsed.url.is_none() {
-                    parsed.url = Some(args[i].clone());
-                } else {
-                    extras.push(args[i].clone());
-                }
+                parsed.urls.push(args[i].clone());
                 i += 1;
             }
             TokenClass::Unknown => {
@@ -454,11 +486,111 @@ pub fn parse(prog: &str, args: &[String], width: i64) -> Outcome {
         }
     }
 
-    if !extras.is_empty() {
-        let message = format!("unrecognized arguments: {}", extras.join(" "));
+    if let Some(message) = validate_modes(&parsed, &extras) {
         return Outcome::Error(usage_and_error(prog, width, &message));
     }
     Outcome::Parsed(parsed)
+}
+
+/// Whether an option's value was stored on the namespace.
+fn dest_is_set(parsed: &Invocation, dest: Dest) -> bool {
+    match dest {
+        Dest::Help => false,
+        Dest::Audio => parsed.audio,
+        Dest::Format => parsed.format.is_some(),
+        Dest::Resolution => parsed.resolution.is_some(),
+        Dest::Af => parsed.af.is_some(),
+        Dest::Outdir => parsed.outdir.is_some(),
+        Dest::Template => parsed.template.is_some(),
+        Dest::Subs => parsed.subs,
+        Dest::Playlist => parsed.playlist,
+        Dest::Menu => parsed.menu,
+        Dest::Check => parsed.check,
+        Dest::Update => parsed.update,
+        Dest::Selftest => parsed.selftest,
+        Dest::Summary => parsed.summary,
+        Dest::CopyTo => parsed.copy_to.is_some(),
+        Dest::Mdconvert => parsed.mdconvert,
+        Dest::Convertok => parsed.convertok,
+    }
+}
+
+/// The OPTIONS indices of the given dests that are set, in registration order.
+fn present_dests(parsed: &Invocation, dests: &[Dest]) -> Vec<usize> {
+    OPTIONS
+        .iter()
+        .enumerate()
+        .filter(|(_, def)| dests.contains(&def.dest) && dest_is_set(parsed, def.dest))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Per-mode validation after the token loop, in argparse error form (the
+/// message only; the caller adds usage). Registration order decides
+/// which pair a conflict names. `extras` holds unknown options only;
+/// surplus positionals of a non-list mode join them at the end.
+fn validate_modes(parsed: &Invocation, extras: &[String]) -> Option<String> {
+    let conflict = |earlier: usize, later: usize| {
+        format!(
+            "argument {}: not allowed with argument {}",
+            action_name(&OPTIONS[later]),
+            action_name(&OPTIONS[earlier])
+        )
+    };
+    let exclusive = present_dests(
+        parsed,
+        &[
+            Dest::Menu,
+            Dest::Check,
+            Dest::Update,
+            Dest::Selftest,
+            Dest::Summary,
+            Dest::Mdconvert,
+            Dest::Convertok,
+        ],
+    );
+    if exclusive.len() > 1 {
+        return Some(conflict(exclusive[0], exclusive[1]));
+    }
+    let new_modes = present_dests(parsed, &[Dest::Summary, Dest::Mdconvert, Dest::Convertok]);
+    if !new_modes.is_empty() {
+        let quick = present_dests(
+            parsed,
+            &[
+                Dest::Audio,
+                Dest::Format,
+                Dest::Resolution,
+                Dest::Af,
+                Dest::Outdir,
+                Dest::Template,
+                Dest::Subs,
+                Dest::Playlist,
+            ],
+        );
+        if let Some(earlier) = quick.first() {
+            return Some(conflict(*earlier, new_modes[0]));
+        }
+    }
+    if parsed.summary && parsed.urls.is_empty() {
+        return Some("argument -s/--summary: expected at least one URL".to_string());
+    }
+    if parsed.copy_to.is_some() && !parsed.summary {
+        return Some("argument --copy-to: not allowed without -s/--summary".to_string());
+    }
+    if parsed.summary && parsed.copy_to.is_none() {
+        return Some("argument -s/--summary: requires --copy-to".to_string());
+    }
+    let mut unrecognized: Vec<String> = extras.to_vec();
+    if new_modes.is_empty() && parsed.urls.len() > 1 {
+        unrecognized.extend(parsed.urls[1..].iter().cloned());
+    }
+    if !unrecognized.is_empty() {
+        return Some(format!(
+            "unrecognized arguments: {}",
+            unrecognized.join(" ")
+        ));
+    }
+    None
 }
 
 /// Store one option's value (or set a flag), with choice validation.
@@ -482,6 +614,10 @@ fn store_value(parsed: &mut Invocation, def: &OptionDef, value: &str) -> Result<
         Dest::Check => parsed.check = true,
         Dest::Update => parsed.update = true,
         Dest::Selftest => parsed.selftest = true,
+        Dest::Summary => parsed.summary = true,
+        Dest::CopyTo => parsed.copy_to = Some(value.to_string()),
+        Dest::Mdconvert => parsed.mdconvert = true,
+        Dest::Convertok => parsed.convertok = true,
     }
     Ok(())
 }
@@ -507,8 +643,9 @@ mod tests {
             "                     [-r {2160,1440,1080,720,480,360,best}]\n",
             "                     [--af {mp3,m4a,opus,wav,best}] [-o OUTDIR]\n",
             "                     [--template TEMPLATE] [--subs] [--playlist] [--menu]\n",
-            "                     [--check] [--update] [--selftest]\n",
-            "                     [url]\n",
+            "                     [--check] [--update] [--selftest] [-s]\n",
+            "                     [--copy-to COPY_TO] [-md] [--convertok]\n",
+            "                     [url ...]\n",
             "\n",
             "youtube summarizer downloader\n",
             "\n",
@@ -532,6 +669,10 @@ mod tests {
             "  --check               show resolved paths and the yt-dlp check result\n",
             "  --update              update yt-dlp and this cli\n",
             "  --selftest            run built-in logic tests\n",
+            "  -s, --summary         stripped summary text for each URL, requires --copy-to\n",
+            "  --copy-to COPY_TO     folder that receives the summary copies, requires -s\n",
+            "  -md, --mdconvert      convert each markdown file to html beside it\n",
+            "  --convertok           delete the downloads-folder files for the given paths\n",
         );
         assert_eq!(help_78(), expected);
     }
@@ -550,8 +691,11 @@ mod tests {
             "                     [--menu]\n",
             "                     [--check]\n",
             "                     [--update]\n",
-            "                     [--selftest]\n",
-            "                     [url]\n",
+            "                     [--selftest] [-s]\n",
+            "                     [--copy-to COPY_TO]\n",
+            "                     [-md]\n",
+            "                     [--convertok]\n",
+            "                     [url ...]\n",
             "\n",
             "youtube summarizer downloader\n",
             "\n",
@@ -585,6 +729,21 @@ mod tests {
             "                  this cli\n",
             "  --selftest      run built-in logic\n",
             "                  tests\n",
+            "  -s, --summary   stripped summary\n",
+            "                  text for each URL,\n",
+            "                  requires --copy-to\n",
+            "  --copy-to COPY_TO\n",
+            "                  folder that receives\n",
+            "                  the summary copies,\n",
+            "                  requires -s\n",
+            "  -md, --mdconvert\n",
+            "                  convert each\n",
+            "                  markdown file to\n",
+            "                  html beside it\n",
+            "  --convertok     delete the\n",
+            "                  downloads-folder\n",
+            "                  files for the given\n",
+            "                  paths\n",
         );
         assert_eq!(format_help("ytsumrizer.py", 38), expected);
     }
@@ -606,7 +765,7 @@ mod tests {
         }
         assert_eq!(
             crate::sha256::sha256_hex(&blob),
-            "72c92582afb47b1425e2fa515ce76be0bb661f7fe6c662d1baa7f226ae4766a1"
+            "428491a8b42e7beda014b7eb2b00be7a93f399bc568340386ae56f2946d1d99d"
         );
     }
 
@@ -675,7 +834,7 @@ mod tests {
         );
         assert_eq!(
             error_of(&["--s", "notaurl"]).trim_end(),
-            "ytsumrizer.py: error: ambiguous option: --s could match --subs, --selftest"
+            "ytsumrizer.py: error: ambiguous option: --s could match --subs, --selftest, --summary"
         );
         assert_eq!(
             error_of(&["-f", "junk", "-h"]).trim_end(),
@@ -697,19 +856,19 @@ mod tests {
         );
         // accepted argv: the url the parser hands over (probed through
         // the CLI's not-a-URL echo)
-        for (args, url) in [
-            (vec!["--"], None),
-            (vec!["--", "-weird"], Some("-weird")),
-            (vec!["notaurl", "-a"], Some("notaurl")),
-            (vec!["-fmp4", "notaurl"], Some("notaurl")),
-            (vec!["--format=mp4", "notaurl"], Some("notaurl")),
-            (vec!["-af", "mp4", "notaurl"], Some("notaurl")),
-            (vec!["--au", "notaurl"], Some("notaurl")),
-            (vec!["--che", "notaurl"], Some("notaurl")),
+        for (args, urls) in [
+            (vec!["--"], Vec::<&str>::new()),
+            (vec!["--", "-weird"], vec!["-weird"]),
+            (vec!["notaurl", "-a"], vec!["notaurl"]),
+            (vec!["-fmp4", "notaurl"], vec!["notaurl"]),
+            (vec!["--format=mp4", "notaurl"], vec!["notaurl"]),
+            (vec!["-af", "mp4", "notaurl"], vec!["notaurl"]),
+            (vec!["--au", "notaurl"], vec!["notaurl"]),
+            (vec!["--che", "notaurl"], vec!["notaurl"]),
         ] {
             match parse_at(&args) {
                 Outcome::Parsed(inv) => {
-                    assert_eq!(inv.url.as_deref(), url, "args {args:?}");
+                    assert_eq!(inv.urls, urls, "args {args:?}");
                 }
                 other => panic!("args {args:?}: expected parsed, got {other:?}"),
             }
@@ -721,7 +880,7 @@ mod tests {
         let Outcome::Parsed(inv) = parse_at(&["--che", "notaurl"]) else {
             panic!("abbreviated check parse failed");
         };
-        assert!(inv.check && inv.url.as_deref() == Some("notaurl"));
+        assert!(inv.check && inv.urls == ["notaurl"]);
         let Outcome::Parsed(inv) = parse_at(&["--au", "notaurl"]) else {
             panic!("abbreviated audio parse failed");
         };
@@ -730,5 +889,109 @@ mod tests {
             Outcome::Help(text) => assert_eq!(text, help_78()),
             other => panic!("expected help, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn summary_mode_collects_every_positional() {
+        let Outcome::Parsed(inv) =
+            parse_at(&["-s", "--copy-to", "ws", "https://x/1", "https://x/2"])
+        else {
+            panic!("summary parse failed");
+        };
+        assert!(inv.summary);
+        assert_eq!(inv.copy_to.as_deref(), Some("ws"));
+        assert_eq!(inv.urls, ["https://x/1", "https://x/2"]);
+        // the long spelling, an `=` value and an abbreviation all land
+        let Outcome::Parsed(inv) = parse_at(&["--summary", "--copy=ws", "https://x/1"]) else {
+            panic!("summary long parse failed");
+        };
+        assert!(inv.summary);
+        assert_eq!(inv.copy_to.as_deref(), Some("ws"));
+        assert_eq!(inv.urls, ["https://x/1"]);
+        let Outcome::Parsed(inv) = parse_at(&["--summary", "--copy-to=ws", "https://x/1"]) else {
+            panic!("summary `=` parse failed");
+        };
+        assert_eq!(inv.copy_to.as_deref(), Some("ws"));
+        // positionals after `--` join the list in order
+        let Outcome::Parsed(inv) =
+            parse_at(&["-s", "--copy-to", "ws", "--", "-weird", "https://x/1"])
+        else {
+            panic!("summary terminator parse failed");
+        };
+        assert_eq!(inv.urls, ["-weird", "https://x/1"]);
+    }
+
+    #[test]
+    fn mdconvert_spelling_is_exact() {
+        let Outcome::Parsed(inv) = parse_at(&["-md", "a.md", "b.md"]) else {
+            panic!("-md parse failed");
+        };
+        assert!(inv.mdconvert);
+        assert_eq!(inv.urls, ["a.md", "b.md"]);
+        let Outcome::Parsed(inv) = parse_at(&["--mdconvert", "a.md"]) else {
+            panic!("--mdconvert parse failed");
+        };
+        assert!(inv.mdconvert);
+        // a bare -m stays unknown
+        assert_eq!(
+            error_of(&["-m", "a.md"]).trim_end(),
+            "ytsumrizer.py: error: unrecognized arguments: -m"
+        );
+        // the cluster loop files the tail as an extra, as today
+        assert_eq!(
+            error_of(&["-smd", "--copy-to", "ws", "https://x/1"]).trim_end(),
+            "ytsumrizer.py: error: unrecognized arguments: -md"
+        );
+    }
+
+    #[test]
+    fn new_mode_validation_errors_match_the_contract() {
+        assert_eq!(
+            error_of(&["-s", "--copy-to", "ws"]).trim_end(),
+            "ytsumrizer.py: error: argument -s/--summary: expected at least one URL"
+        );
+        assert_eq!(
+            error_of(&["-s", "https://x/1"]).trim_end(),
+            "ytsumrizer.py: error: argument -s/--summary: requires --copy-to"
+        );
+        assert_eq!(
+            error_of(&["--copy-to", "ws", "https://x/1"]).trim_end(),
+            "ytsumrizer.py: error: argument --copy-to: not allowed without -s/--summary"
+        );
+        assert_eq!(
+            error_of(&["--copy-to"]).trim_end(),
+            "ytsumrizer.py: error: argument --copy-to: expected one argument"
+        );
+        // conflicts name the pair in registration order
+        assert_eq!(
+            error_of(&["--check", "-s", "--copy-to", "ws", "https://x/1"]).trim_end(),
+            "ytsumrizer.py: error: argument -s/--summary: not allowed with argument --check"
+        );
+        assert_eq!(
+            error_of(&["--menu", "--check", "https://x/1"]).trim_end(),
+            "ytsumrizer.py: error: argument --check: not allowed with argument --menu"
+        );
+        assert_eq!(
+            error_of(&["--update", "--mdconvert", "a.md"]).trim_end(),
+            "ytsumrizer.py: error: argument -md/--mdconvert: not allowed with argument --update"
+        );
+        // a quick override beside a new mode names the new mode against it
+        assert_eq!(
+            error_of(&["-a", "-s", "--copy-to", "ws", "https://x/1"]).trim_end(),
+            "ytsumrizer.py: error: argument -s/--summary: not allowed with argument -a/--audio"
+        );
+        assert_eq!(
+            error_of(&["-o", "ws", "--mdconvert", "a.md"]).trim_end(),
+            "ytsumrizer.py: error: argument -md/--mdconvert: not allowed with argument -o/--outdir"
+        );
+        assert_eq!(
+            error_of(&["--subs", "--convertok", "a.md"]).trim_end(),
+            "ytsumrizer.py: error: argument --convertok: not allowed with argument --subs"
+        );
+        // the plain two-positional error outside the list modes is unchanged
+        assert_eq!(
+            error_of(&["a", "b", "c"]).trim_end(),
+            "ytsumrizer.py: error: unrecognized arguments: b c"
+        );
     }
 }
