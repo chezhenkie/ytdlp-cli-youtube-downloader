@@ -503,24 +503,36 @@ fn status_bounded(binary: &str, args: &[String], timeout: std::time::Duration) -
         // whole tree and never signals this process's group
         cmd.process_group(0);
     }
-    let mut child = match cmd.spawn() {
-        Ok(child) => child,
-        Err(_) => return -1,
+    // Retried a few times before answering failure: a single transient
+    // spawn error under load once answered a finished gate -1 in CI.
+    // A genuinely missing binary still answers -1 after the tries.
+    let mut child = {
+        let mut tries = 0;
+        loop {
+            match cmd.spawn() {
+                Ok(child) => break child,
+                Err(_) => {
+                    tries += 1;
+                    if tries >= 3 {
+                        return -1;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        }
     };
     let deadline = std::time::Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return exec::exit_code(&status),
-            Ok(None) => {
+            // Still running, or a transient wait error: both keep
+            // polling until the deadline, like RealChild::poll.
+            _ => {
                 if std::time::Instant::now() >= deadline {
                     resolve::kill_probe_tree(&mut child);
                     return -1;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            Err(_) => {
-                resolve::kill_probe_tree(&mut child);
-                return -1;
             }
         }
     }
@@ -806,6 +818,7 @@ fn print_stdout(text: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn scratch_dir(tag: &str) -> std::path::PathBuf {
         let dir =
             std::env::temp_dir().join(format!("ytsumrizer-gate-test-{}-{tag}", std::process::id()));
@@ -823,11 +836,18 @@ mod tests {
         path.to_string_lossy().into_owned()
     }
 
+    /// Serialized: while one gate test has a shim open for writing, a
+    /// sibling thread's forked spawn child inherits that write fd, and
+    /// the sibling's own shim spawn then answers ETXTBSY (Text file
+    /// busy) until the forked child execs and drops it.
+    static GATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// P12: a staged binary sleeping past a shortened deadline is
     /// killed with its tree and answers failure (-1), promptly.
     #[cfg(unix)]
     #[test]
     fn a_sleeping_gate_binary_is_killed_and_answers_failure() {
+        let _gate = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = scratch_dir("sleep");
         let pidfile = dir.join("gate.pid");
         let script = format!(
@@ -865,6 +885,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_finished_gate_binary_passes_its_exit_code_through() {
+        let _gate = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = scratch_dir("finish");
         let ok = shim(&dir, "okgate", "#!/bin/sh\nexit 0\n");
         let bad = shim(&dir, "badgate", "#!/bin/sh\nexit 3\n");
@@ -879,6 +900,7 @@ mod tests {
 
     #[test]
     fn a_missing_gate_binary_answers_failure() {
+        let _gate = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(
             status_bounded(
                 "ytsumrizer-no-such-gate-binary",
