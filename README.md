@@ -49,7 +49,7 @@ Output goes to `ytsumrizer-downloads` on the desktop when a desktop folder is kn
 | 13 | auto update | on, daily check |
 | 14 | quit | |
 
-An agent can do the summary run for you. Ask with `@ytsumrizer` plus one or more YouTube links, and the agent downloads the subtitles, strips them, writes a markdown summary per video, converts each summary to html and cleans up its downloads. The prerequisite is an installed ytsumrizer whose Windows bundle carries `resources/foton-md-html-converter-x64.exe`, the converter the conversion step runs.
+An agent can do the summary run for you. Ask with `@ytsumrizer` plus one or more YouTube links, and the agent downloads the subtitles, strips them, writes a markdown summary per video, converts each summary to html and cleans up its downloads. The prerequisite is an installed, current ytsumrizer on PATH whose Windows bundle carries `resources/foton-md-html-converter-x64.exe`, the converter the conversion step runs. When the product is missing or too old, the agent offers to install the current release for you and installs nothing without your agreement.
 
 ## Install
 
@@ -88,7 +88,7 @@ git clone https://github.com/chezhenkie/ytsumrizer.git
 | Pi | `~/.pi/agent/skills` | `.pi/skills` |
 | OMP | `~/.omp/agent/skills` | `.omp/skills` |
 
-In the clone the source is `ytsumrizer/agent-skill`. The folder name must match the `name` field in `SKILL.md`. Restart the agent if the skill does not appear.
+In the clone the source is `ytsumrizer/agent-skill`. The folder name must match the `name` field in `SKILL.md`. Restart the agent if the skill does not appear. The product itself is installed separately (see Install above); the skill folder carries no binary.
 
 | Agent | Invocation |
 |---|---|
@@ -98,6 +98,17 @@ In the clone the source is `ytsumrizer/agent-skill`. The folder name must match 
 | OMP | `/skill:ytsumrizer` |
 
 Example request: `@ytsumrizer https://youtu.be/xxxx`
+
+## Requirements
+
+What a machine needs to run a bundle. The full detail is in `requirements.md`; the summary is:
+
+- Supported systems: 64-bit Windows (the setup installs for the current user and needs no administrator; Windows 11 on Arm takes the arm64 zip), glibc Linux on x86_64 and aarch64, Alpine or another musl Linux with yt-dlp installed through `apk`, and macOS 15 or newer on Apple silicon (Intel Macs are not supported).
+- Runtime: the Windows, Linux glibc and macOS bundles carry the cli, yt-dlp with its Python runtime, ffmpeg and the srt stripper, so no Python, ffmpeg, Node.js or Visual C++ redistributable has to be installed and both Windows binaries are statically linked. The musl bundles carry the cli and the srt stripper only; `apk add yt-dlp` provides the rest. Node.js is optional: when `node` is on PATH the cli passes `--js-runtimes node` to yt-dlp.
+- Disk and network: the program folder must be writable (`config/settings.json` sits beside the executable and a self-update replaces it) and the output folder must have room for the downloads and the work folder. Outbound HTTPS only, to the sites yt-dlp supports and to GitHub for `install.sh`, the release check and the updater; no inbound port is opened and no service runs. Proxy settings come from `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, or from the system proxy on Windows.
+- Terminal and clipboard: the menu needs an interactive terminal and the direct keys read the system clipboard. On Linux one of `wl-paste`, `xclip` or `xsel` must be on PATH, or paste the link at the prompt instead.
+- Permissions and signing: the Windows setup needs no administrator; the macOS pkg needs an administrator account; `install.sh` needs no root but does need `curl`, `tar`, `awk` and `sha256sum` or `shasum`, and `~/.local/bin` on PATH. The Windows setup and the macOS pkg are unsigned (SmartScreen: More info, then Run anyway; macOS: Open Anyway at first launch).
+- Agent skill: the ytsumrizer product installed and on PATH (see Install above); the skill folder alone runs nothing. The conversion step also needs a Windows bundle, which carries the converter; on Linux and macOS that step reports the converter not found during development.
 
 ## Bundles
 

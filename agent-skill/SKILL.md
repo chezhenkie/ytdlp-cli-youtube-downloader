@@ -10,6 +10,12 @@ Turn YouTube links into text summaries the user can read. The tool does the down
 
 ## Workflow
 
+### Prerequisite: the product
+
+The skill carries no binary. The `ytsumrizer` product (v2.16.0 or newer, the first release with these modes) must be installed and on PATH before step 2. Check before the interview: run `ytsumrizer --help` and look for `--copy-to` in the options. A missing command and a help text without `--copy-to` (an older install) both mean the product is absent or too old.
+
+When it is absent or too old, offer to install it for the user: name the official latest release at https://github.com/chezhenkie/ytsumrizer/releases/latest and the bundle for the user's platform, and install it only when the user agrees, following the Install section of the repository README (the Windows setup or zip, the macOS pkg, or the Linux tar or install.sh). Never download or install a binary silently, and never from anywhere but that release page. After installing, run the same `--help` check again: the bare `ytsumrizer` command must now list `--copy-to`. Watch for an older install still winning on PATH and report that conflict instead of working around it quietly. If the user declines, or the check still fails, report that the flow cannot run without the product and stop. Do not invent the missing tool's output, and do not ask the interview questions for a run that cannot start.
+
 ### First use: defaults interview
 
 On a fresh skill install and first use, before step 2, ask the user two things and record the answers as defaults for later runs:
@@ -60,6 +66,7 @@ A video whose copied alpha file holds `no subtitles available` has no text. Repo
 - A file that cannot be deleted stays where it is. Report the failure to the user and leave it alone. Forcing past permissions is not the tool's job or the agent's job.
 - A recorded browser or viewer command that cannot be resolved is reported to the user. It is never guessed.
 - Write `defaults.md` only after the user grants permission for it.
+- Install the product only after the user agrees to the offer. The skill folder ships no binary; the only install source is the official GitHub release page.
 
 ## Files
 
