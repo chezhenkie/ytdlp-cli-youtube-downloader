@@ -24,6 +24,7 @@ pub use run::{
     interrupt_pending, set_interrupt,
 };
 
+mod mdconvert;
 mod srtstripper;
 
 /// Frozen sentence for a failed run: the rc always, yt-dlp's error line
@@ -1619,6 +1620,53 @@ pub fn do_summary_list(
         }
     }
     first_nonzero
+}
+
+/// The `--mdconvert`/`-md` list (A2): every input in order through
+/// the bundled converter. A missing converter is one whole-run line.
+/// Per input: a missing file or a non-markdown extension is refused
+/// with no spawn; a stale html beside the input is deleted before the
+/// spawn, and only an html present after the run counts as converted
+/// (the converter's exit code proves nothing). A failure never stops
+/// the list. Returns 0 only when every input converted.
+pub fn do_mdconvert_list(inputs: &[String], ctx: &mut DownloadCtx, rt: &mut RunRt) -> i32 {
+    let Some(converter) = resolve::find_converter(ctx.root) else {
+        print_out(
+            &ctx.sink,
+            "mdconvert - converter not found (resources/ beside ytsumrizer)",
+        );
+        return 1;
+    };
+    let mut ok = true;
+    for input in inputs {
+        if !mdconvert::is_markdown_file(input) {
+            print_out(
+                &ctx.sink,
+                &format!("mdconvert - not a markdown file: {input}"),
+            );
+            ok = false;
+            continue;
+        }
+        let html = mdconvert::html_path(input);
+        let _ = std::fs::remove_file(&html);
+        let _ = mdconvert::run_one(&converter, input, &mut rt.spawn);
+        if std::fs::metadata(&html)
+            .map(|m| m.is_file())
+            .unwrap_or(false)
+        {
+            print_out(
+                &ctx.sink,
+                &format!("converted - {}", resolve::path_render(&html)),
+            );
+        } else {
+            print_out(
+                &ctx.sink,
+                &format!("mdconvert - no html produced for {input}"),
+            );
+            ok = false;
+        }
+    }
+    if ok { 0 } else { 1 }
 }
 
 #[cfg(test)]
@@ -3279,6 +3327,244 @@ mod tests {
                 .any(|args| args.len() == 1 && args[0].ends_with("two.en.srt")),
             "the stripper ran for the second url: {calls:?}"
         );
+    }
+
+    /// A scripted converter run: every spawn is recorded, then the
+    /// behavior writes (or does not write) the html; the child answers
+    /// the given rc, which the mode ignores.
+    fn mdconvert_rt<F>(rc: i64, mut behavior: F) -> (RunRt, SpawnCalls)
+    where
+        F: FnMut(&str, &[String]) + 'static,
+    {
+        let calls: SpawnCalls = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let rt = RunRt {
+            spawn: Box::new(move |binary: &str, args: &[String]| {
+                seen.lock()
+                    .unwrap()
+                    .push((binary.to_string(), args.to_vec()));
+                behavior(binary, args);
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(Vec::new())),
+                    stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        (rt, calls)
+    }
+
+    fn install_converter(world: &InstallWorld) -> String {
+        let resources = resolve::py_path_join(&world.dir, "resources");
+        std::fs::create_dir_all(&resources).unwrap();
+        let exe = resolve::py_path_join(&resources, resolve::CONVERTER_EXE_NAME);
+        std::fs::write(&exe, b"x").unwrap();
+        exe
+    }
+
+    /// A2: a converted input reports its html; the converter's exit
+    /// code (7 here) proves nothing, the fresh html is the proof.
+    #[test]
+    fn mdconvert_converts_and_reports_the_html() {
+        let mut world = InstallWorld::new("mdconvert-ok", "linux");
+        let converter = install_converter(&world);
+        let work = resolve::py_path_join(&world.dir, "work");
+        std::fs::create_dir_all(&work).unwrap();
+        let input = resolve::py_path_join(&work, "a.md");
+        std::fs::write(&input, b"# Title\n").unwrap();
+        let html = resolve::py_path_join(&work, "a.html");
+        std::fs::write(&html, b"old\n").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let converter_seen = converter.clone();
+        let input_seen = input.clone();
+        let html_seen = html.clone();
+        let (mut rt, calls) = mdconvert_rt(7, move |binary: &str, args: &[String]| {
+            assert_eq!(binary, converter_seen);
+            assert_eq!(args.len(), 2);
+            assert_eq!(args[0], "--target");
+            assert_eq!(args[1], input_seen);
+            std::fs::write(&html_seen, b"fresh\n").unwrap();
+        });
+        let sink = world.sink();
+        let inputs = vec![input.clone()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_mdconvert_list(&inputs, &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 0);
+        assert_eq!(std::fs::read_to_string(&html).unwrap(), "fresh\n");
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains(&format!("converted - {html}")),
+            "{printed}"
+        );
+        assert_eq!(calls.lock().unwrap().len(), 1);
+    }
+
+    /// A2: a stale html is deleted before the spawn, so a run that
+    /// produces nothing cannot pass on the old file.
+    #[test]
+    fn mdconvert_deletes_a_stale_html_before_a_failed_run() {
+        let mut world = InstallWorld::new("mdconvert-stale", "linux");
+        install_converter(&world);
+        let work = resolve::py_path_join(&world.dir, "work");
+        std::fs::create_dir_all(&work).unwrap();
+        let input = resolve::py_path_join(&work, "stale.md");
+        std::fs::write(&input, b"# Title\n").unwrap();
+        let html = resolve::py_path_join(&work, "stale.html");
+        std::fs::write(&html, b"old\n").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let (mut rt, calls) = mdconvert_rt(0, |_binary: &str, _args: &[String]| {});
+        let sink = world.sink();
+        let inputs = vec![input.clone()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_mdconvert_list(&inputs, &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 1);
+        assert!(
+            !std::path::Path::new(&html).exists(),
+            "the stale html is gone"
+        );
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains(&format!("mdconvert - no html produced for {input}")),
+            "{printed}"
+        );
+        assert!(!printed.contains("converted -"), "{printed}");
+        assert_eq!(calls.lock().unwrap().len(), 1);
+    }
+
+    /// A2: a missing file and a wrong extension are refused per input
+    /// with no spawn; an uppercase .MD still converts.
+    #[test]
+    fn mdconvert_refuses_missing_and_wrong_extension_without_spawning() {
+        let mut world = InstallWorld::new("mdconvert-refuse", "linux");
+        install_converter(&world);
+        let work = resolve::py_path_join(&world.dir, "work");
+        std::fs::create_dir_all(&work).unwrap();
+        let missing = resolve::py_path_join(&work, "missing.md");
+        let pdf = resolve::py_path_join(&work, "notes.pdf");
+        std::fs::write(&pdf, b"%PDF\n").unwrap();
+        let upper = resolve::py_path_join(&work, "README.MD");
+        std::fs::write(&upper, b"# Title\n").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let (mut rt, calls) = mdconvert_rt(0, |_binary: &str, args: &[String]| {
+            let html = std::path::Path::new(&args[1]).with_extension("html");
+            std::fs::write(html, b"fresh\n").unwrap();
+        });
+        let sink = world.sink();
+        let inputs = vec![missing.clone(), pdf.clone(), upper.clone()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_mdconvert_list(&inputs, &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 1, "the aggregate rc keeps the failures");
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains(&format!("mdconvert - not a markdown file: {missing}")),
+            "{printed}"
+        );
+        assert!(
+            printed.contains(&format!("mdconvert - not a markdown file: {pdf}")),
+            "{printed}"
+        );
+        let upper_html = resolve::py_path_join(&work, "README.html");
+        assert!(
+            printed.contains(&format!("converted - {upper_html}")),
+            "{printed}"
+        );
+        let calls = calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 1, "only the .MD input spawned: {calls:?}");
+        assert_eq!(
+            calls[0].1,
+            vec!["--target".to_string(), upper.clone()],
+            "the one spawn carries --target alone"
+        );
+    }
+
+    /// A2: no converter anywhere is one whole-run line and rc 1.
+    #[test]
+    fn mdconvert_without_a_converter_is_one_whole_run_line() {
+        let mut world = InstallWorld::new("mdconvert-none", "linux");
+        let work = resolve::py_path_join(&world.dir, "work");
+        std::fs::create_dir_all(&work).unwrap();
+        let input = resolve::py_path_join(&work, "a.md");
+        std::fs::write(&input, b"# Title\n").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let (mut rt, _calls) = mdconvert_rt(0, |_binary: &str, _args: &[String]| {
+            panic!("no spawn without a converter");
+        });
+        let sink = world.sink();
+        let inputs = vec![input];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_mdconvert_list(&inputs, &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 1);
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("mdconvert - converter not found (resources/ beside ytsumrizer)"),
+            "{printed}"
+        );
+        assert_eq!(
+            printed
+                .matches("mdconvert - converter not found (resources/ beside ytsumrizer)")
+                .count(),
+            1,
+            "one whole-run line: {printed}"
+        );
+    }
+
+    /// A2: a failure never stops the list; the aggregate rc stays 1.
+    #[test]
+    fn mdconvert_list_continues_after_a_failure() {
+        let mut world = InstallWorld::new("mdconvert-list", "linux");
+        install_converter(&world);
+        let work = resolve::py_path_join(&world.dir, "work");
+        std::fs::create_dir_all(&work).unwrap();
+        let bad = resolve::py_path_join(&work, "bad.md");
+        let good = resolve::py_path_join(&work, "good.md");
+        std::fs::write(&bad, b"# Bad\n").unwrap();
+        std::fs::write(&good, b"# Good\n").unwrap();
+        let bad_html = resolve::py_path_join(&work, "bad.html");
+        std::fs::write(&bad_html, b"old\n").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let (mut rt, calls) = mdconvert_rt(0, |_binary: &str, args: &[String]| {
+            if !args[1].ends_with("bad.md") {
+                let html = std::path::Path::new(&args[1]).with_extension("html");
+                std::fs::write(html, b"fresh\n").unwrap();
+            }
+        });
+        let sink = world.sink();
+        let inputs = vec![bad.clone(), good.clone()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_mdconvert_list(&inputs, &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 1);
+        assert!(!std::path::Path::new(&bad_html).exists());
+        let good_html = resolve::py_path_join(&work, "good.html");
+        assert!(std::path::Path::new(&good_html).exists());
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains(&format!("mdconvert - no html produced for {bad}")),
+            "{printed}"
+        );
+        assert!(
+            printed.contains(&format!("converted - {good_html}")),
+            "{printed}"
+        );
+        let calls = calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 2, "both inputs ran: {calls:?}");
+        assert!(calls[0].1[1].ends_with("bad.md"), "{calls:?}");
+        assert!(calls[1].1[1].ends_with("good.md"), "{calls:?}");
     }
 
     /// The summary prompt accepts y/yes/on/1 and skips on n/no/off/0,

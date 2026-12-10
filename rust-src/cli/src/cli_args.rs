@@ -580,6 +580,9 @@ fn validate_modes(parsed: &Invocation, extras: &[String]) -> Option<String> {
     if parsed.summary && parsed.copy_to.is_none() {
         return Some("argument -s/--summary: requires --copy-to".to_string());
     }
+    if parsed.mdconvert && parsed.urls.is_empty() {
+        return Some("argument -md/--mdconvert: expected at least one file".to_string());
+    }
     let mut unrecognized: Vec<String> = extras.to_vec();
     if new_modes.is_empty() && parsed.urls.len() > 1 {
         unrecognized.extend(parsed.urls[1..].iter().cloned());
@@ -987,6 +990,14 @@ mod tests {
         assert_eq!(
             error_of(&["--subs", "--convertok", "a.md"]).trim_end(),
             "ytsumrizer.py: error: argument --convertok: not allowed with argument --subs"
+        );
+        assert_eq!(
+            error_of(&["--mdconvert"]).trim_end(),
+            "ytsumrizer.py: error: argument -md/--mdconvert: expected at least one file"
+        );
+        assert_eq!(
+            error_of(&["-md"]).trim_end(),
+            "ytsumrizer.py: error: argument -md/--mdconvert: expected at least one file"
         );
         // the plain two-positional error outside the list modes is unchanged
         assert_eq!(

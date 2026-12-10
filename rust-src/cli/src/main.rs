@@ -98,6 +98,15 @@ fn run() -> Result<ExitCode, String> {
             &shared,
         ));
     }
+    if invocation.mdconvert {
+        return Ok(run_mdconvert(
+            &invocation.urls,
+            &root,
+            is_windows,
+            use_color,
+            &shared,
+        ));
+    }
     if invocation.urls.len() == 1
         && !invocation.menu
         && !invocation.summary
@@ -308,6 +317,39 @@ fn run_summary_list(
     };
     let mut rt = exec::RunRt::real();
     let rc = exec::do_summary_list(settings, urls, copy_to, &mut ctx, &mut rt);
+    ExitCode::from(rc as u8)
+}
+
+/// The `--mdconvert`/`-md` mode: every markdown path through the
+/// bundled converter beside the cli. No settings are read or written;
+/// the parser rejected every combination beside this mode.
+fn run_mdconvert(
+    inputs: &[String],
+    root: &str,
+    is_windows: bool,
+    use_color: bool,
+    shared: &tty::SharedOut,
+) -> ExitCode {
+    let mut out = shared.clone();
+    let mut reader = tty::TtyReader::new();
+    let cache = std::rc::Rc::new(std::cell::RefCell::new(resolve::VersionCache::default()));
+    let mut probe = probe_closure(&cache);
+    let which_memo = std::rc::Rc::new(std::cell::RefCell::new(WhichHits::new()));
+    let mut which = which_closure(&which_memo);
+    let mut ctx = exec::DownloadCtx {
+        root,
+        is_windows,
+        use_color,
+        stdin_tty: tty::stdin_is_tty(),
+        sink: shared.sink(),
+        out: &mut out,
+        reader: &mut reader,
+        auto: None,
+        probe: &mut probe,
+        which: &mut which,
+    };
+    let mut rt = exec::RunRt::real();
+    let rc = exec::do_mdconvert_list(inputs, &mut ctx, &mut rt);
     ExitCode::from(rc as u8)
 }
 

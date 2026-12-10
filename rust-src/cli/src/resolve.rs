@@ -910,6 +910,26 @@ pub fn find_srtstripper(
     first_existing(cands)
 }
 
+/// The bundled markdown converter's file name (the Windows x86_64
+/// build during development; per-platform builds land with the final
+/// pin). It rides in `resources/` beside the cli, never on PATH.
+pub const CONVERTER_EXE_NAME: &str = "foton-md-html-converter-x64.exe";
+
+/// `find_converter`: `<root>/resources/<converter>` first, then the
+/// same path under each ancestor of root in order (the walk is what
+/// finds the repo `resources/` from a `rust-src/target/debug` dev
+/// build); the first existing file wins, a directory never counts.
+/// There is deliberately no PATH fallback: the converter is a bundled
+/// payload, not a system tool.
+pub fn find_converter(root: &str) -> Option<String> {
+    let mut cands: Vec<String> = Vec::new();
+    for ancestor in std::path::Path::new(root).ancestors() {
+        let resources = py_path_join(&ancestor.to_string_lossy(), "resources");
+        cands.push(py_path_join(&resources, CONVERTER_EXE_NAME));
+    }
+    first_existing(cands)
+}
+
 /// `find_ffmpeg_dir`: saved path used as a dir, else its parent when the
 /// parent exists; then `bin/ffmpeg[.exe]`; then `which("ffmpeg")`'s
 /// parent directory.
@@ -1873,6 +1893,38 @@ mod tests {
             find_yt_dlp(&saved, &bin_dir, "linux", &mut nothing),
             Err(ShapeKind::TypeError)
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_converter_checks_root_then_ancestors() {
+        let dir = scratch("converter");
+        let root_text = dir.to_string_lossy().into_owned();
+        assert_eq!(find_converter(&root_text), None);
+        // a repo-shaped tree: the walk from a target/debug-shaped root
+        // finds the resources folder at the repo ancestor
+        let repo = dir.join("repo");
+        let dev_root = repo.join("rust-src").join("target").join("debug");
+        std::fs::create_dir_all(&dev_root).expect("dev root");
+        let repo_resources = repo.join("resources");
+        std::fs::create_dir_all(&repo_resources).expect("resources");
+        let repo_exe = repo_resources.join(CONVERTER_EXE_NAME);
+        std::fs::write(&repo_exe, b"x").expect("repo converter");
+        let dev_root = dev_root.to_string_lossy().into_owned();
+        let want_repo = py_path_join(
+            &py_path_join(&repo.to_string_lossy(), "resources"),
+            CONVERTER_EXE_NAME,
+        );
+        assert_eq!(find_converter(&dev_root), Some(want_repo.clone()));
+        // a directory with the converter name never counts
+        let root_resources = dir.join("repo/rust-src/target/debug/resources");
+        std::fs::create_dir_all(root_resources.join(CONVERTER_EXE_NAME)).expect("dir");
+        assert_eq!(find_converter(&dev_root), Some(want_repo));
+        // a file at the root itself beats the ancestor hit
+        std::fs::remove_dir_all(root_resources.join(CONVERTER_EXE_NAME)).expect("dir gone");
+        std::fs::write(root_resources.join(CONVERTER_EXE_NAME), b"x").expect("root converter");
+        let want_root = py_path_join(&py_path_join(&dev_root, "resources"), CONVERTER_EXE_NAME);
+        assert_eq!(find_converter(&dev_root), Some(want_root));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
