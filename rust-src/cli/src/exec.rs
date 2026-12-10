@@ -1369,7 +1369,9 @@ fn summary_lang_code(s: &Obj) -> String {
 /// cue is still a text file: the alpha name the stripper would have
 /// written, with one line saying no subtitles were available. The stem
 /// comes from the fresh description sidecar; without one it is `summary`.
-fn write_no_subs_alpha(folder: &str, descriptions: &[String], s: &Obj) -> String {
+/// Answers the path and whether the write landed (P32), so no caller
+/// claims a placeholder that is not on disk.
+fn write_no_subs_alpha(folder: &str, descriptions: &[String], s: &Obj) -> (String, bool) {
     let stem = descriptions
         .first()
         .and_then(|path| std::path::Path::new(path).file_stem())
@@ -1377,8 +1379,8 @@ fn write_no_subs_alpha(folder: &str, descriptions: &[String], s: &Obj) -> String
         .unwrap_or_else(|| "summary".to_string());
     let name = format!("{stem}.{} - alpha.txt", summary_lang_code(s));
     let path = resolve::py_path_join(folder, &name);
-    let _ = std::fs::write(&path, "no subtitles available\n");
-    path
+    let landed = std::fs::write(&path, "no subtitles available\n").is_ok();
+    (path, landed)
 }
 
 /// Copy one summary run's files into the copy folder under their
@@ -1617,16 +1619,27 @@ pub fn do_summary_core(
     }
 
     // the agent's cue: a text file even when there was nothing to strip
+    let mut placeholder: Option<String> = None;
     if paths.is_empty() {
-        let placeholder = write_no_subs_alpha(&outdir, &descriptions, s);
+        let (path, landed) = write_no_subs_alpha(&outdir, &descriptions, s);
+        placeholder = Some(path.clone());
         if let Some(copy_to) = &opts.copy_to {
-            print_out(
-                &ctx.sink,
-                "summary - no text available (copied placeholder)",
-            );
-            let mut files = vec![placeholder];
+            // copy first: the copied claim prints only on copy success
+            // (P32); a failed copy already printed its could-not-copy line
+            let mut files = Vec::new();
+            if landed {
+                files.push(path);
+            }
             files.extend(descriptions.iter().cloned());
-            let _ = copy_summary_files(&files, copy_to, ctx);
+            let copied = copy_summary_files(&files, copy_to, ctx);
+            if landed && copied {
+                print_out(
+                    &ctx.sink,
+                    "summary - no text available (copied placeholder)",
+                );
+            } else if copied {
+                print_out(&ctx.sink, &format!("summary - could not copy to {copy_to}"));
+            }
             drop_temp_dir_force(s, ctx.auto, ctx.root);
             return 1;
         }
@@ -1669,6 +1682,11 @@ pub fn do_summary_core(
         );
         drop_temp_dir_force(s, ctx.auto, ctx.root);
         return 1;
+    }
+    // an accepted audio pass takes the placeholder cue away (P32), so
+    // no stale "no subtitles available" sits beside the download
+    if let Some(path) = &placeholder {
+        let _ = std::fs::remove_file(path);
     }
     let mut audio = s.clone();
     config::set(&mut audio, "run_mode", Value::Str("audio only".to_string()));
@@ -4032,6 +4050,156 @@ mod tests {
             !calls.iter().any(|args| args.iter().any(|a| a == "-x")),
             "no audio pass in the non-interactive mode: {calls:?}"
         );
+    }
+
+    /// P32: an unwritable copy destination prints the could-not-copy
+    /// line and never the copied-placeholder claim.
+    #[test]
+    fn summary_list_placeholder_claims_nothing_when_the_copy_fails() {
+        let mut world = InstallWorld::new("summary-copy-fail", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        world.probe_answers.push_back(("2026.08.19".to_string(), 0));
+        let lines = Arc::clone(&world.lines);
+        // a regular file where the copy folder's parent must be: the
+        // folder can never be created under it
+        let blocker = resolve::py_path_join(&world.dir, "blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        let copy_to = resolve::py_path_join(&blocker, "copy");
+        let outdir2 = outdir.clone();
+        let mut rt = RunRt {
+            spawn: Box::new(move |_binary: &str, args: &[String]| {
+                let has = |needle: &str| args.iter().any(|a| a == needle);
+                let (stdout, stderr, rc) = if has("--print") {
+                    ("NA\n".to_string(), Vec::new(), 0)
+                } else if has("--write-subs") {
+                    std::fs::write(
+                        resolve::py_path_join(&outdir2, "video.description"),
+                        "links and context\n",
+                    )
+                    .unwrap();
+                    (
+                        String::new(),
+                        b"ERROR: no subtitles for that video\n".to_vec(),
+                        1,
+                    )
+                } else {
+                    (String::new(), Vec::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(stderr)),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        let sink = world.sink();
+        let copy_to_for_call = copy_to.clone();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_summary_list(
+                &s,
+                &["https://x/y".to_string()],
+                &copy_to_for_call,
+                &mut ctx,
+                &mut rt,
+            )
+        });
+        assert_eq!(rc, 1);
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains(&format!("summary - could not copy to {copy_to}")),
+            "{printed}"
+        );
+        assert!(
+            !printed.contains("(copied placeholder)"),
+            "the claim waits for the copy: {printed}"
+        );
+    }
+
+    /// P32: an accepted audio pass removes the placeholder alpha, so
+    /// no stale "no subtitles available" sits beside the download.
+    #[test]
+    fn an_accepted_audio_pass_removes_the_placeholder() {
+        let mut world = InstallWorld::new("summary-accept-clean", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        world.probe_answers.push_back(("2026.08.19".to_string(), 0));
+        let lines = Arc::clone(&world.lines);
+        let media = resolve::py_path_join(&outdir, "video.mp3");
+        let outdir2 = outdir.clone();
+        let written = media.clone();
+        let mut rt = RunRt {
+            spawn: Box::new(move |_binary: &str, args: &[String]| {
+                let has = |needle: &str| args.iter().any(|a| a == needle);
+                let (stdout, stderr, rc) = if has("--print") {
+                    ("NA\n".to_string(), Vec::new(), 0)
+                } else if has("--write-subs") {
+                    std::fs::write(
+                        resolve::py_path_join(&outdir2, "video.description"),
+                        "links and context\n",
+                    )
+                    .unwrap();
+                    (
+                        String::new(),
+                        b"ERROR: no subtitles for that video\n".to_vec(),
+                        1,
+                    )
+                } else {
+                    std::fs::write(&written, b"audio").unwrap();
+                    (String::new(), Vec::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(stderr)),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        world.reader = ScriptedReader::new(vec![ScriptItem::Line("yes".to_string())]);
+        let sink = world.sink();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_summary(&s, "https://x/y", &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 0);
+        let placeholder = resolve::py_path_join(&outdir, "video.en - alpha.txt");
+        assert!(
+            !std::path::Path::new(&placeholder).exists(),
+            "the accepted audio pass took the placeholder away"
+        );
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(printed.contains("summary - sound saved"), "{printed}");
     }
 
     /// The `-s` mode with subtitle files but no stripper copies the
