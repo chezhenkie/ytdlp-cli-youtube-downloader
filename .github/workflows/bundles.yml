@@ -881,6 +881,11 @@ jobs:
           # the tree must be writable by the user running it (settings.json
           # and yt-dlp -U both write into the tree)
           touch /usr/local/ytsumrizer/.wtest && rm /usr/local/ytsumrizer/.wtest
+          # no group-writable regular executable in the installed tree
+          bad=$(find /usr/local/ytsumrizer -type f -perm -100 -perm -020 | head -n 1)
+          if [ -n "$bad" ]; then
+            echo "group-writable executable in the installed tree: $bad" >&2; exit 1
+          fi
           echo "$(cat dist/ytsumrizer-binary.sha256)  /usr/local/ytsumrizer/bin/yt-dlp" | shasum -a 256 -c -
           test -d /usr/local/ytsumrizer/bin/_internal
           test "$(find /usr/local/ytsumrizer/bin/_internal -type f | wc -l | tr -d ' ')" -ge 100
