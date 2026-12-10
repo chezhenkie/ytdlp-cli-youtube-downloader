@@ -966,7 +966,7 @@ fn read_esc_tty_unix(
     input: &mut RawInput,
     quick0: bool,
 ) -> ReadOutcome {
-    let fd = 0;
+    let fd = input.fd;
     let Some(_raw) = RawMode::enter(fd) else {
         // python would raise from tcgetattr; a stdin that is a tty but
         // has no termios is outside this product's world
@@ -974,10 +974,11 @@ fn read_esc_tty_unix(
     };
     let mut ed = LineEdit::new(prompt, history);
     loop {
-        // a 0-byte read (closed pty master) is a python spin; the port
-        // answers escape (recorded deviation)
+        // a 0-byte read (closed pty master) is end of input, not an
+        // Escape keypress: Eof exits the menu loop (P07) where Escape
+        // forever would spin it repainting with nobody there
         let Some(ch) = input.next_char() else {
-            return ReadOutcome::Escape;
+            return ReadOutcome::Eof;
         };
         match ch {
             '\r' | '\n' => {
@@ -2046,6 +2047,44 @@ mod tests {
         assert_eq!(text, "  Bad]52;c;evil TitleSecond\n", "one line: {text:?}");
         assert!(!text.contains('\x1b'), "no escape byte: {text:?}");
         assert!(!text.contains('\x07'), "no BEL byte: {text:?}");
+    }
+
+    /// P07: a closed pty master ends the raw read as Eof (the menu
+    /// exits on it) instead of mapping to Escape forever. Reproduction
+    /// harness: a real pty pair, the read running on a thread, the
+    /// master closed under it.
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_pty_master_ends_the_raw_read_as_eof() {
+        let mut master: libc::c_int = -1;
+        let mut slave: libc::c_int = -1;
+        let rc = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, 0, "openpty: {}", std::io::Error::last_os_error());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut input = RawInput::new(slave);
+            let mut history = History::new();
+            let mut out = RecordingOut::default();
+            let outcome = read_esc_tty_unix("> ", &mut out, &mut history, &mut input, true);
+            let _ = tx.send(outcome);
+        });
+        // let the reader settle into its blocking read, then close the
+        // master: the slave read answers EOF from here on
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        unsafe { libc::close(master) };
+        let outcome = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the raw read ends when the pty closes");
+        reader.join().unwrap();
+        assert_eq!(outcome, ReadOutcome::Eof);
     }
 
     /// A long name is cut to the console width with an ellipsis, so the
