@@ -256,6 +256,9 @@ fn rename_fresh_descriptions(folder: &str, before: &DescriptionSnapshot) -> Vec<
             continue;
         }
         let txt = std::path::Path::new(&path).with_extension("txt");
+        if txt.exists() {
+            continue;
+        }
         if std::fs::rename(&path, &txt).is_ok() {
             renamed.push(resolve::path_render(&txt.to_string_lossy()));
         }
@@ -2145,6 +2148,26 @@ mod tests {
         assert!(!dir.join("video [id].description").exists());
         assert!(dir.join("notes.description").exists());
         assert!(!dir.join("notes.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rename_descriptions_never_overwrites_an_existing_text_file() {
+        let dir = scratch("desc-keep");
+        let dir_text = dir.to_string_lossy().into_owned();
+        std::fs::write(dir.join("video.txt"), b"user text").unwrap();
+        let before = descriptions_snapshot(&dir_text);
+        std::fs::write(dir.join("video.description"), b"fresh description").unwrap();
+        let renamed = rename_fresh_descriptions(&dir_text, &before);
+        assert!(renamed.is_empty());
+        assert_eq!(
+            std::fs::read(dir.join("video.txt")).unwrap(),
+            b"user text"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("video.description")).unwrap(),
+            b"fresh description"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
