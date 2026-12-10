@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.16.0
+
+### Changes
+
+#### All platforms
+
+* The agent-skill modes (FR-26). `ytsumrizer -s --copy-to <folder> <urls...>` downloads and strips the subtitles for each link and copies the alpha text and the description text into the folder; `ytsumrizer --mdconvert <markdown paths...>` (shorthand `-md`) converts each file to html beside it with the converter bundled in the Windows bundles; `ytsumrizer --convertok <paths...>` deletes the run's subtitle, alpha and description files inside the downloads folder and nothing else. The menu, the keys, the settings schema (18 keys) and the packaged selftest (186 checks) are unchanged.
+* The repository ships `agent-skill/SKILL.md`, the skill an agent follows to run the three calls, write one summary markdown per video and clean up. The converter is the Windows x86_64 build during development, so only the Windows bundles carry it; the Linux and macOS bundles report the converter not found until per-platform builds land. `--update` does not refresh `resources/`, so the converter changes only when a bundle is reinstalled.
+
 ## 2.15.3
 
 ### Fixes
