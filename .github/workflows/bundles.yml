@@ -52,6 +52,10 @@ name: bundles
 #           resources copy and stages its own pinned build under the
 #           platform name. The linux builds are static, so they also
 #           run in the musl bundles.
+#   innosetup: jrsoftware/issrc is-6_7_1 innosetup-6.7.1.exe, the
+#           windows setup builder, pinned below and digest-asserted in the
+#           windows job before it installs. The setup.exe it builds needs
+#           nothing at run time.
 # Every payload is checked against its pinned digest before anything is staged.
 # The GPL license texts are not fetched: they ship from rust-src/packaging/
 # because www.gnu.org is unreachable from the windows runners. Their digests
@@ -91,6 +95,8 @@ env:
   MDCONVERTER_LINUX_X64_SHA256: 9d151b7f42a78c0841de762467d27e099d6d3fc143697f9e851e217747e624fa
   MDCONVERTER_LINUX_ARM64_SHA256: d0f2a2790687ef3bbc28630eb965ec65d9998f0332c3471e653c1074460cbefe
   MDCONVERTER_MACOS_SHA256: 1b3ca242fbd7bbd907b4d0b9773a7ce797d8dc8e490c20455fc5e5e56d08fc40
+  INNOSETUP_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetup-6.7.1.exe
+  INNOSETUP_SHA256: 4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0
 
 jobs:
   windows-bundle:
@@ -162,9 +168,18 @@ jobs:
           $ver = $m.Groups[1].Value
           python rust-src/tools/check_release_docs.py "dist/ytsumrizer-v$ver" --after rust-src/packaging/installer-after.txt
           if ($LASTEXITCODE -ne 0) { throw "the staged release documents are stale" }
-      - name: install Inno Setup (the setup.exe it builds needs nothing at run time)
+      - name: install pinned Inno Setup (the setup.exe it builds needs nothing at run time)
         shell: pwsh
-        run: choco install innosetup --no-progress -y
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $env:RUNNER_TEMP "innosetup.exe"
+          curl.exe -fsSL --retry 3 -o $out $env:INNOSETUP_URL
+          if ($LASTEXITCODE -ne 0) { throw "download failed: $env:INNOSETUP_URL" }
+          $got = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLower()
+          if ($got -ne $env:INNOSETUP_SHA256) { throw "digest mismatch: $env:INNOSETUP_URL`n  want $env:INNOSETUP_SHA256`n  got  $got" }
+          Write-Host "pin ok: $out $got"
+          $p = Start-Process -FilePath $out -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Inno Setup install failed with $($p.ExitCode)" }
       - name: build the windows installer (per-user, no admin prompt)
         shell: pwsh
         run: |
