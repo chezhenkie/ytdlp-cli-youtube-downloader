@@ -12,7 +12,8 @@ use crate::pytext::py_repr_str;
 use crate::settings_json;
 use std::fmt;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A settings value; structurally the JSON data model. State that the
 /// settings file cannot hold is not representable, and nothing here is
@@ -532,13 +533,38 @@ pub fn load_settings(path: &Path) -> Result<LoadOutcome, ShapeError> {
     Ok(LoadOutcome::Loaded { settings: s, notes })
 }
 
+/// Serial for the unique save tmp names; the create-new open is what
+/// makes a collision impossible, this only keeps the names apart.
+static SAVE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// One uniquely named tmp sibling of `path`, created create-new: a
+/// pre-planted `settings.tmp` (symlink, directory or file) is never
+/// opened, followed or blocking (P08).
+fn create_unique_tmp(path: &Path) -> io::Result<(std::fs::File, PathBuf)> {
+    for _ in 0..64 {
+        let seq = SAVE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_extension(format!("tmp-{}-{seq}", std::process::id()));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(file) => return Ok((file, tmp)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("no free settings tmp name"))
+}
+
 /// Python `save_settings`: render, skip when the newline-translated
-/// existing text already matches, create parents, write the `.tmp` file,
-/// rename it over the target. The render carries LF; the tmp step is a
-/// create-or-truncate write exactly like python's `open(tmp, "w")`. A
-/// failed write or rename removes the tmp, so no second settings file
-/// stays behind.
+/// existing text already matches, create parents, write a uniquely
+/// named create-new tmp file, sync it, and rename it over the target
+/// (then sync the parent directory where the platform offers it). The
+/// render carries LF. A failed write, sync or rename removes the tmp,
+/// so no second settings file stays behind.
 pub fn save_settings(path: &Path, s: &Obj) -> Result<(), SaveError> {
+    use std::io::Write as _;
     let data = render_settings_file(s);
     match read_text(path) {
         Ok(existing) => {
@@ -556,11 +582,22 @@ pub fn save_settings(path: &Path, s: &Obj) -> Result<(), SaveError> {
     {
         std::fs::create_dir_all(parent).map_err(SaveError::Io)?;
     }
-    let tmp = path.with_extension("tmp");
-    let write = std::fs::write(&tmp, data.as_bytes()).and_then(|()| std::fs::rename(&tmp, path));
-    if let Err(e) = write {
+    let (mut file, tmp) = create_unique_tmp(path).map_err(SaveError::Io)?;
+    let written = file
+        .write_all(data.as_bytes())
+        .and_then(|()| file.sync_all());
+    drop(file);
+    let outcome = written.and_then(|()| std::fs::rename(&tmp, path));
+    if let Err(e) = outcome {
         let _ = std::fs::remove_file(&tmp);
         return Err(SaveError::Io(e));
+    }
+    #[cfg(unix)]
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && let Ok(dir) = std::fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
     }
     Ok(())
 }
@@ -1087,6 +1124,52 @@ mod tests {
         set(&mut s, "aa", Value::Int(1));
         assert!(matches!(save_settings(&path, &s), Err(SaveError::Io(_))));
         assert!(!path.with_extension("tmp").exists());
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".tmp-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "unique tmp left behind: {leftovers:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P08: a pre-planted `settings.tmp` symlink is never followed -
+    /// the sentinel it points at stays byte-identical, the save lands
+    /// through a unique sibling, and no unique tmp is left behind.
+    #[cfg(unix)]
+    #[test]
+    fn save_never_follows_a_planted_tmp_symlink() {
+        let dir = temp_case("tmpsymlink");
+        let path = dir.join("settings.json");
+        let sentinel = dir.join("sentinel.txt");
+        std::fs::write(&sentinel, b"keep me\n").unwrap();
+        std::os::unix::fs::symlink(&sentinel, path.with_extension("tmp")).unwrap();
+        let mut s = Obj::new();
+        set(&mut s, "aa", Value::Int(1));
+        save_settings(&path, &s).unwrap();
+        assert_eq!(std::fs::read(&sentinel).unwrap(), b"keep me\n");
+        assert_eq!(std::fs::read(&path).unwrap(), b"{\n  \"aa\": 1\n}\n");
+        assert!(
+            std::fs::symlink_metadata(path.with_extension("tmp"))
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the planted link itself is untouched"
+        );
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".tmp-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "unique tmp left behind: {leftovers:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
