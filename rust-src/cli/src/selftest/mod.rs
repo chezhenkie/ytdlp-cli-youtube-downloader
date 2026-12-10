@@ -29,6 +29,13 @@ mod sections;
 use plumbing::*;
 use sections::*;
 
+/// The packaged check total (P13): `run_selftest` answers failure on
+/// any other count, so a dropped or short-circuited check fails rc
+/// instead of reporting a smaller green. Adding or removing a check
+/// bumps this constant in the same commit - the one place the count
+/// lives.
+pub const EXPECTED_CHECKS: i64 = 186;
+
 /// The entry point: python's `selftest()` - the 186-check report, rc 0
 /// when all pass and rc 1 like python's return.
 pub fn run_selftest(
@@ -73,14 +80,26 @@ pub fn run_selftest(
 }
 
 /// Python's closing pair (`"-" * WIDTH`, then the count summary); the
-/// rc rule is 1 when any check failed (python's return).
+/// rc rule is 1 when any check failed (python's return) or when the
+/// ran count is not `EXPECTED_CHECKS` (P13), with the mismatch named
+/// above the summary line.
 fn finish_report(count: i64, failed: i64, out: &mut dyn Out) -> i64 {
     out.write(&"-".repeat(WIDTH as usize));
     out.write("\n");
+    if count != EXPECTED_CHECKS {
+        out.write(&format!(
+            "selftest: expected {EXPECTED_CHECKS} checks, ran {count}"
+        ));
+        out.write("\n");
+    }
     out.write(&format!("selftest: {count} checks, {failed} failed"));
     out.write("\n");
     out.flush();
-    if failed > 0 { 1 } else { 0 }
+    if failed > 0 || count != EXPECTED_CHECKS {
+        1
+    } else {
+        0
+    }
 }
 
 #[cfg(test)]
@@ -105,8 +124,10 @@ mod tests {
         assert_eq!(checker.fails, vec!["one bad".to_string()]);
     }
 
-    /// The report's summary line and rc rule: 0 when nothing failed, 1
-    /// when any check did (python's return).
+    /// The report's summary line and rc rule: 0 only when nothing
+    /// failed and the ran count is `EXPECTED_CHECKS` (P13); 1 when any
+    /// check failed (python's return) and 1 on a short count, with the
+    /// mismatch named above the summary.
     #[test]
     fn the_summary_line_and_rc_rule() {
         let capture_a = CaptureOut::default();
@@ -115,7 +136,15 @@ mod tests {
         clean.check("good", true, NO_GOT);
         assert_eq!(
             finish_report(clean.count, clean.fails.len() as i64, &mut echoed_a),
-            0
+            1,
+            "a count below the expected total fails even with no failed check"
+        );
+        assert!(
+            capture_a.text().contains(&format!(
+                "selftest: expected {EXPECTED_CHECKS} checks, ran 1\n"
+            )),
+            "{}",
+            capture_a.text()
         );
         assert!(
             capture_a
@@ -136,6 +165,28 @@ mod tests {
             capture_b
                 .text()
                 .ends_with("\nselftest: 2 checks, 1 failed\n")
+        );
+
+        // the full count, clean, is the only rc 0 shape
+        let capture_c = CaptureOut::default();
+        let mut echoed_c = capture_c.clone();
+        let mut full = Checker::new(&mut echoed_c);
+        for _ in 0..EXPECTED_CHECKS {
+            full.check("good", true, NO_GOT);
+        }
+        assert_eq!(
+            finish_report(full.count, full.fails.len() as i64, &mut echoed_c),
+            0
+        );
+        assert!(
+            capture_c
+                .text()
+                .ends_with(&format!("\nselftest: {EXPECTED_CHECKS} checks, 0 failed\n"))
+        );
+        assert!(
+            !capture_c.text().contains("expected"),
+            "no mismatch line at the expected count: {}",
+            capture_c.text()
         );
     }
 }

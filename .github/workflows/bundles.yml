@@ -21,7 +21,7 @@ name: bundles
 #
 # The installers are built here and proven here, not just assembled: the
 # windows job silently installs the setup.exe, runs the installed binary's
-# selftest (186 checks, 0 failed), checks the PATH entry and uninstalls again;
+# selftest (rc 0, 0 failed; the binary enforces its own check total), checks the PATH entry and uninstalls again;
 # the macos job installs the pkg with `installer -pkg` on the runner, runs the
 # installed binary, checks writability, the installed tree and the shipped
 # uninstall script. Both installers carry the same payload the zip/tar bundles
@@ -206,7 +206,7 @@ jobs:
           $report = & "$tdir/ytsumrizer.exe" --selftest | Out-String
           $rc = $LASTEXITCODE
           if ($rc -ne 0) { throw "installed selftest rc $rc" }
-          if ($report -notmatch "selftest: 186 checks, 0 failed") { throw "selftest report mismatch: $report" }
+          if ($report -notmatch "selftest: [0-9]+ checks, 0 failed") { throw "selftest report mismatch: $report" }
           $pe = (Get-Item "$tdir/ytsumrizer.exe").VersionInfo
           if ($pe.FileDescription -ne "ytsumrizer") { throw "FileDescription: $($pe.FileDescription)" }
           if ($pe.ProductName -ne "ytsumrizer") { throw "ProductName: $($pe.ProductName)" }
@@ -402,7 +402,7 @@ jobs:
           Write-Host "bundled converter converts the fixture"
           $report = & "$root/ytsumrizer.exe" --selftest
           if ($LASTEXITCODE -ne 0) { throw "packaged selftest rc $LASTEXITCODE" }
-          if (($report | Out-String) -notmatch "selftest: 186 checks, 0 failed") { throw "selftest report mismatch: $report" }
+          if (($report | Out-String) -notmatch "selftest: [0-9]+ checks, 0 failed") { throw "selftest report mismatch: $report" }
           Write-Host "windows arm64 proof passed: _internal files $n, yt-dlp $v, ffmpeg $($ff[0]), selftest 186/0"
           Remove-Item -Recurse -Force $out
       - uses: actions/upload-artifact@v4
@@ -501,7 +501,7 @@ jobs:
           "$root/resources/foton-md-html-converter-linux-x64" --target dist/run/md-proof/fixture.md
           test -f dist/run/md-proof/fixture.html
           report=$("$root/ytsumrizer" --selftest)
-          echo "$report" | grep -q "selftest: 186 checks, 0 failed"
+          echo "$report" | grep -Eq "selftest: [0-9]+ checks, 0 failed"
           echo "$report" | tail -n 3
           echo "linux run proof passed: onedir payload, ffmpeg, srtstripper and converter run, selftest 186/0"
       - uses: actions/upload-artifact@v4
@@ -600,7 +600,7 @@ jobs:
           "$root/resources/foton-md-html-converter-linux-arm64" --target dist/run/md-proof/fixture.md
           test -f dist/run/md-proof/fixture.html
           report=$("$root/ytsumrizer" --selftest)
-          echo "$report" | grep -q "selftest: 186 checks, 0 failed"
+          echo "$report" | grep -Eq "selftest: [0-9]+ checks, 0 failed"
           echo "$report" | tail -n 3
           echo "linux arm64 run proof passed: onedir payload, ffmpeg, srtstripper and converter run, selftest 186/0"
       - uses: actions/upload-artifact@v4
@@ -680,7 +680,7 @@ jobs:
           "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-linux-x64" --target dist/run/md-proof/fixture.md
           test -f dist/run/md-proof/fixture.html
           report=$("$bin" --selftest)
-          echo "$report" | grep -q "selftest: 186 checks, 0 failed"
+          echo "$report" | grep -Eq "selftest: [0-9]+ checks, 0 failed"
           echo "$report" | tail -n 3
           echo "musl run proof passed: static, srtstripper smoke, converter fixture, selftest 186/0, no bundled yt-dlp"
       - uses: actions/upload-artifact@v4
@@ -760,7 +760,7 @@ jobs:
           "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-linux-arm64" --target dist/run/md-proof/fixture.md
           test -f dist/run/md-proof/fixture.html
           report=$("$bin" --selftest)
-          echo "$report" | grep -q "selftest: 186 checks, 0 failed"
+          echo "$report" | grep -Eq "selftest: [0-9]+ checks, 0 failed"
           echo "$report" | tail -n 3
           echo "linux arm64 musl run proof passed: static, srtstripper smoke, converter fixture, selftest 186/0, no bundled yt-dlp"
       - uses: actions/upload-artifact@v4
@@ -855,7 +855,7 @@ jobs:
           test -L /usr/local/bin/ytsumrizer
           report=$(/usr/local/bin/ytsumrizer --selftest)
           echo "$report" | tail -3
-          echo "$report" | grep -q "selftest: 186 checks, 0 failed"
+          echo "$report" | grep -Eq "selftest: [0-9]+ checks, 0 failed"
           # the tree must be writable by the user running it (settings.json
           # and yt-dlp -U both write into the tree)
           touch /usr/local/ytsumrizer/.wtest && rm /usr/local/ytsumrizer/.wtest
