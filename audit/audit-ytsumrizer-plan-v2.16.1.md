@@ -4,9 +4,9 @@ Scope: the shipped ytsumrizer component at v2.16.1, as recorded in `audit/audit-
 
 Basis: the code audit at `502b15c` (step 1 `dd5f3aa` plus step 2 in `502b15c`; product code unchanged since the build commit `d517d0c`). This pass re-read every finding against the source at `502b15c` and against the audit's own artifact and scratch-run evidence. The tree stays frozen; no product code changed in this pass.
 
-Triage: 107 findings (F01-F93, C01-C14). Eight merges: F04+F19+F20+F34 into one sanitise-before-paint item (one helper fix plus its call sites), F12+C07 (the work-folder guarantee is the document side of the code bypass), F78+C02 (the missing x64 PE gate and the notes sentence that overstates it), F55+F84 (the 186 count enforced in the binary, the literal removed from the bundle proofs), F11+C06 (Ctrl+C stop shape and the FR-7 sentence it stale-dates), F39+F48 (one probe function: uncapped buffers and unjoined reader threads), C03+C08+C09 and C10+C11 (one edit pass each over `specsheet/01` and `specsheet/02`). Eleven findings are rejected with one line each below. F56 is re-ranked from Medium to Low: CI builds the workspace before testing (`rust.yml:38`), so the hygiene test runs there and only the documented local `-p ytsumrizer` gate skips it. Every other severity stands. The result is 85 items covering 96 findings.
+Triage: 107 findings (F01-F93, C01-C14). Eight merges: F04+F19+F20+F34 into one sanitise-before-paint item (one helper fix plus its call sites), F12+C07 (the work-folder guarantee is the document side of the code bypass), F78+C02 (the missing x64 PE gate and the notes sentence that overstates it), F55+F84 (the 186 count enforced in the binary, the literal removed from the bundle proofs), F11+C06 (Ctrl+C stop shape and the FR-7 sentence it stale-dates), F39+F48 (one probe function: uncapped buffers and unjoined reader threads), C03+C08+C09 and C10+C11 (one edit pass each over `specsheet/01` and `specsheet/02`). Eleven findings are rejected with one line each below. F56 is re-ranked from Medium to Low: CI builds the workspace before testing (`rust.yml:38`), so the hygiene test runs there and only the documented local `-p ytsumrizer` gate skips it. Every other severity stands. The result is 85 items covering 96 findings. Re-triage under the step 3 gate added to audit-process-manual.md at 9374622 moved eight Low items (P25, P35, P39, P45, P47, P50, P61, P68) to recorded risks below, leaving 77 execution items covering 88 findings.
 
-Execution order: P01 first; it is the only High and the only release-blocking item. P02-P22 are the Medium items, P23-P82 the Low items (the document corrections P77-P82 sit at the end of the Low range), and P83-P85 the accepted Notes. Items are independent single commits unless an item names its file-neighbours; items touching the same file (`exec.rs`, `bundles.yml`, `install.sh`) land in item order so their checks stay attributable. The tree stays frozen until this plan is accepted.
+Execution order: P01 first; it is the only High and the only release-blocking item. P02-P22 are the Medium items, P23-P82 the Low items (the document corrections P77-P82 sit at the end of the Low range), and P83-P85 the accepted Notes. Items are independent single commits unless an item names its file-neighbours; items touching the same file (`exec.rs`, `bundles.yml`, `install.sh`) land in item order so their checks stay attributable. Recorded-risk items keep their P numbers, carry no commits, and are listed under Recorded risks below. The tree stays frozen until this plan is accepted.
 
 ## Items
 
@@ -226,15 +226,6 @@ Check: a directory named `<stem>.html` survives the run untouched with the failu
 Risk: none; the verdict logic (html present after the run) is unchanged.
 Decision: accepted.
 
-### P25 - the summary copy refuses a symlinked destination (Low, F07)
-
-Findings: F07.
-Change: `copy_summary_files` (`exec.rs:1266-1272`) refuses a destination that is a symlink (checked with `symlink_metadata` before the copy) and reports the `<copy-to>` failure line with rc 1; a destination that is the source itself keeps its print-without-copy behaviour.
-Files: `rust-src/cli/src/exec.rs`, its tests.
-Check: a copy folder holding a symlink named as the destination alpha file pointing at a sentinel outside the folder: the sentinel is unchanged, the run prints the could-not-copy line and records rc 1. Today `std::fs::copy` writes through the link.
-Risk: a user who intentionally symlinks into the copy folder copies by hand; the refusal names the destination.
-Decision: accepted.
-
 ### P26 - convertok rejects the empty title (Low, F08)
 
 Findings: F08.
@@ -316,15 +307,6 @@ Check: a fresh `notes.DESCRIPTION` renames like a lowercase one; a `<title>.EN.S
 Risk: none; yt-dlp's own output is lowercase, so existing flows are byte-identical.
 Decision: accepted in part; the platform-fallback subparts are rejected as unreachable.
 
-### P35 - subtitle language entries are escaped before they become a regex (Low, F25)
-
-Findings: F25.
-Change: In `sub_lang_patterns` (`args.rs:123-126`), a plain-code entry containing regex metacharacters (`. + | ) ^ $ \` and the refused set's neighbours) is escaped character by character before wrapping, so it matches literally; wildcard entries (`* ? ( [`) keep passing through. The `['en']` character-class behaviour pinned at `args.rs:787-789` changes to a literal and its test is updated.
-Files: `rust-src/cli/src/args.rs`, its tests.
-Check: an entry `en.` builds a pattern matching `en.` and not `enx`; `en` still builds the scoped `(?-i:en(?:-[A-Z]{2})?)$` the SUBTITLE LANG RULE pins. Today `.` reaches the yt-dlp regex raw.
-Risk: settings are user-owned and a metacharacter code was never a real language code; no legitimate entry changes meaning.
-Decision: accepted.
-
 ### P36 - settings loading is bounded in size and key count (Low, F26)
 
 Findings: F26.
@@ -350,15 +332,6 @@ Change: The URL predicate behind `split_urls`/`batch_row` (`args.rs:71`, `ui.rs:
 Files: `rust-src/cli/src/args.rs`, `rust-src/cli/src/ui.rs`, their tests.
 Check: a batch line holding only `https://` paints the marked error row and spawns nothing; `https://youtu.be/x` still queues. Today the bare scheme is non-empty after trimming and flows to download.
 Risk: none; a host-less token cannot download today either, it only fails later and louder.
-Decision: accepted.
-
-### P39 - header padding clamps at zero (Low, F29)
-
-Findings: F29.
-Change: `header_lines` (`ui.rs:385,391`) clamps the computed pad at 0 the way `menu_line`/`key_row` already do, so an over-long version string paints unpadded instead of attempting a huge allocation.
-Files: `rust-src/cli/src/ui.rs`, its tests.
-Check: a header line longer than WIDTH renders the full text with no pad and no panic; current-width captures stay byte-identical.
-Risk: none; the version is an internal constant today, the clamp removes the only unbounded repeat on the startup path.
 Decision: accepted.
 
 ### P40 - escaping a follow-up prompt discards the whole submenu change (Low, F30)
@@ -406,15 +379,6 @@ Check: a scripted wide-character edit leaves no residue in the capture; Escape d
 Risk: hold callers gain an outcome they must handle; each already handles the same outcome from its main read.
 Decision: accepted.
 
-### P45 - Windows console writes are chunked and their failures stop the paint (Low, F36)
-
-Findings: F36.
-Change: The Windows console writer (`tty.rs:291-302`) writes in chunks of at most 32,000 UTF-16 units (inside the documented 64k `WriteConsoleW` limit it acknowledges at `:294`) and stops the paint on a failed or short write instead of discarding the result; no other platform's writer changes signature.
-Files: `rust-src/cli/src/tty.rs`, its tests.
-Check: a paint larger than the chunk bound is emitted in full (captured writes concatenate to the original); a failing writer answers failure to its caller. Today one oversized call can silently truncate.
-Risk: none for current paint sizes (the menu is a few KiB); chunking only matters for the oversized case it fixes.
-Decision: accepted.
-
 ### P46 - the Windows clipboard answers None for empty text, before it tests anything else (Low, F37)
 
 Findings: F37.
@@ -422,15 +386,6 @@ Change: The Windows clipboard read (`clipboard.rs:47`) maps a zero-length `CF_UN
 Files: `rust-src/cli/src/clipboard.rs`, its tests.
 Check: the helper answers `None` for `""` and `Some` for normal text; a live empty-clipboard paste queues nothing, as the unix path already behaves. Today Windows answers `Some("")`, which downstream reads as a pasted empty URL.
 Risk: none; the documented contract wins over the current accident.
-Decision: accepted.
-
-### P47 - a crafted asset name cannot become a path (Low, F44)
-
-Findings: F44.
-Change: The staged archive name built from the network tag (`update.rs:395`, `py_path_join` at `resolve.rs:1640`) is validated before joining: the asset component must contain no path separator, no `..` segment and match the `ytsumrizer-v<tag>` shape the release naming already fixes; anything else refuses the update before any download.
-Files: `rust-src/cli/src/update.rs`, `rust-src/cli/src/resolve.rs`, their tests.
-Check: a tag carrying `../` in the derived asset name refuses with no file created outside the stage; the six real asset names still resolve. Today the join retains `..` verbatim.
-Risk: publisher trust still governs which asset is offered (P-rejected F41); this only bounds the name's reach inside the filesystem.
 Decision: accepted.
 
 ### P48 - staging writes refuse a planted symlink (Low, F47)
@@ -449,15 +404,6 @@ Change: The saved-path branch of the ffmpeg-dir lookup (`resolve.rs:974-980`) re
 Files: `rust-src/cli/src/resolve.rs`, its tests.
 Check: a saved ffmpeg path that does not exist answers no ffmpeg dir (the run states its fallback in preflight), instead of handing `--ffmpeg-location` the parent folder. Today the parent is returned on directory existence alone.
 Risk: a user whose saved path points at a folder relying on the old promotion gets the stated no-ffmpeg fallback and fixes the setting; preflight already prints which source won.
-Decision: accepted.
-
-### P50 - pyfs::replace says what it does and refuses an interior NUL (Low, F50)
-
-Findings: F50.
-Change: The doc at `pyfs.rs:12` describes the Windows `MoveFileExW` implementation (no copy fallback) instead of claiming `std::fs::rename`, and the wide-buffer build at `:27-39` answers an error on an interior NUL instead of silently truncating the path; the unix `rename` already refuses such paths.
-Files: `rust-src/cli/src/pyfs.rs`, its tests.
-Check: a path with an interior NUL answers `Err` on Windows and unix alike; a normal replace across an existing destination still succeeds. Today the Windows path silently targets the truncated prefix.
-Risk: none; no legitimate path carries a NUL.
 Decision: accepted.
 
 ### P51 - rmtree_quiet walks iteratively over real paths (Low, F51)
@@ -550,15 +496,6 @@ Check: a stubbed canonicalization failure makes the update answer the named erro
 Risk: none; an empty target could never succeed.
 Decision: accepted.
 
-### P61 - exit codes narrow through one clamped conversion (Low, F64)
-
-Findings: F64.
-Change: The four `ExitCode::from(rc as u8)` sites (`main.rs:330,363,410,729`) go through one conversion that passes 0-255 through and maps every other producer value (today's -1 family, and any future out-of-range rc) to 255 instead of wrapping to a success-looking 0.
-Files: `rust-src/cli/src/main.rs`, its tests.
-Check: unit values pin -1->255, 0->0, 1->1, 130->130, 255->255, 256->255 and a large rc->255; the packaged selftest layer still answers only 0/1.
-Risk: none for today's producers, whose values are exactly {-1,0,1,130}.
-Decision: accepted.
-
 ### P62 - selftest fixture failures report as failures, not panics or vanished debug (Low, F65)
 
 Findings: F65.
@@ -611,15 +548,6 @@ Change: The musl jobs extend the `file` static assertion (today cli only, `bundl
 Files: `.github/workflows/bundles.yml`.
 Check: both musl jobs fail on a glibc-dynamic stripper/converter (control: the glibc build's `file` line) and pass on the pinned static builds; the existing smoke runs stay.
 Risk: `file` output wording varies by runner image; the assertion greps the same `statically linked|static-pie` alternatives the cli check already trusts.
-Decision: accepted.
-
-### P68 - install.sh re-tests link ownership at the moment it links (Low, F83)
-
-Findings: F83.
-Change: Immediately before the final link (`install.sh:170`), the script re-runs the ownership test from `:101-108` and links with plain `ln -s` after removing only a verified-own link, so a foreign file planted between the early check and the link is refused instead of replaced by `ln -sf`.
-Files: `install.sh`.
-Check: a scratch-HOME run with a foreign file planted at the link path after the early check (simulated by a stubbed slow download or a pre-planted file with the early check bypassed in a copied script) exits rc 1 with the foreign file byte-identical; a normal install links as today. The header claim at `:18-19` then holds at the link moment, not only at check time.
-Risk: the re-test-to-link window shrinks to two adjacent commands; a writer racing inside it needs write access to `~/.local/bin` while the install runs, recorded here as the accepted residue.
 Decision: accepted.
 
 ### P69 - the install.sh tree swap is interrupt-safe and self-cleaning (Low, F85)
@@ -775,12 +703,25 @@ Check: `git grep` finds neither the phase-9 inertness claim nor the eight-module
 Risk: none.
 Decision: accepted (comments); the deduplication and build.rs subparts are rejected as recorded here.
 
+## Recorded risks
+
+Re-triaged under audit/audit-process-manual.md step 3 (gate added at 9374622). Real findings, deliberately not fixed; revisit only if the trigger precondition changes.
+
+- P25 (F07, Low): the summary copy follows a symlinked destination file. Recorded because planting that link needs write access to the copy folder the user or agent chose, and an intentional link there is the user's own setup. Same boundary as the race P26 already records.
+- P35 (F25, Low): plain subtitle language entries reach the yt-dlp pattern unescaped. Recorded because no legitimate language code carries regex metacharacters, settings are the user's own file, and wildcard entries are a supported feature of the same field.
+- P39 (F29, Low): header padding is unclamped. Recorded because the version string is an internal constant shorter than the width, so no reachable trigger exists today; clamp it when a header line can exceed the width.
+- P45 (F36, Low): Windows console writes are unchunked and short writes are discarded. Recorded because no current paint approaches the 64k WriteConsoleW limit; chunk the writer when a paint does.
+- P47 (F44, Low): a crafted asset name from the release tag is joined into the stage path. Recorded under F41's accepted trust decision: name, asset bytes, and digest come from the same TLS-authenticated release response, so a crafted name already implies the compromise F41 accepts.
+- P50 (F50, Low): an interior NUL truncates a Windows replace path silently, and pyfs.rs documents rename for a MoveFileExW implementation. Recorded because no legitimate path carries a NUL and product-generated paths never contain one; correct the doc sentence with the next pyfs touch.
+- P61 (F64, Low): ExitCode::from(rc as u8) wraps out-of-range producers to a success-looking 0. Recorded because today's producers emit only -1, 0, 1, and 130, which all narrow correctly; clamp when a producer leaves that set.
+- P68 (F83, Low): install.sh replaces the bin link with ln -sf after an early ownership check. Recorded because the foreign-file case needs a writer inside ~/.local/bin during the download window; same-user or root writers already own the outcome, and no accidental trigger exists.
+
 ## Rejected findings
 
 - F17 (Low): the gate exists at `lib.rs:26` (`#[cfg(test)] pub mod testfake;`), which the step 1 read set missed; the staging unwraps panic inside tests, where a loud failure is the correct outcome, and the env-chosen paths are the fake's test feature. No change.
 - F18 (Note): `drop_temp_dir` and `rename_descriptions` are consumed by the packaged selftest (`sections.rs:510,572`), so they are not dead; `interrupt_scope` is load-bearing RAII by the finding's own text; the untested-real-process-layer residue is governed by the accepted selftest items P55-P57 and P62. No change.
 - F24 (Medium): the builders are internal (the binary and its tests are the consumers), type-unsafe shapes are already refused (`str_field`, the container match at `args.rs:347-353`), the loaded-settings boundary coerces the five vocabularies (`config.rs:309-336`) and the menu writes only vocabulary values, and a stray string fails visibly at yt-dlp. The one false part, the comment's scope, is corrected in P83. No code change.
-- F41 (Medium): accepted trust model. TLS to the GitHub API plus the same-response digest binds the bytes to the release answer, and the selftest gate (P12) bounds a hung image; a signature scheme needs key infrastructure this product does not hold, and a compromised publisher answer already controls the release channel install.sh trusts. Recorded as accepted risk; P47 bounds the asset name's filesystem reach separately.
+- F41 (Medium): accepted trust model. TLS to the GitHub API plus the same-response digest binds the bytes to the release answer, and the selftest gate (P12) bounds a hung image; a signature scheme needs key infrastructure this product does not hold, and a compromised publisher answer already controls the release channel install.sh trusts. Recorded as accepted risk; P47's asset-name reach is recorded under this same decision in Recorded risks above.
 - F45 (Low): deliberate, documented parity. `which` ports CPython `shutil.which` including the Windows cwd candidate and the default PATHEXT (`resolve.rs:627-629,649,660`), pinned by its tests; the bundled `bin/` payloads resolve before any PATH lookup, and script extensions are not executable through `Command` on Windows. No change.
 - F46 (Low): accepted risk by decision. The bundled `resources/` beside the exe is checked first and ships in every bundle; the ancestor walk only matters when it is missing, and it is load-bearing for running a dev build from the repo tree. A writable ancestor is a local-write precondition on top of a missing bundled payload. No change.
 - F71 (Medium): accepted trust model, accurately documented. The header at `install.sh:15-16` already states that the checksum detects corruption from the same release channel; there is no independent origin for a script served from `main`, and anchoring one is the signing infrastructure rejected with F41. No change.
@@ -817,7 +758,6 @@ Decision: accepted (comments); the deduplication and build.rs subparts are rejec
 | P22 | Medium | C05 |
 | P23 | Low | F05 |
 | P24 | Low | F06 |
-| P25 | Low | F07 |
 | P26 | Low | F08 |
 | P27 | Low | F09 |
 | P28 | Low | F10 |
@@ -827,22 +767,17 @@ Decision: accepted (comments); the deduplication and build.rs subparts are rejec
 | P32 | Low | F14 |
 | P33 | Low | F15 |
 | P34 | Low | F16 |
-| P35 | Low | F25 |
 | P36 | Low | F26 |
 | P37 | Low | F27 |
 | P38 | Low | F28 |
-| P39 | Low | F29 |
 | P40 | Low | F30 |
 | P41 | Low | F31 |
 | P42 | Low | F32 |
 | P43 | Low | F33 |
 | P44 | Low | F35 |
-| P45 | Low | F36 |
 | P46 | Low | F37 |
-| P47 | Low | F44 |
 | P48 | Low | F47 |
 | P49 | Low | F49 |
-| P50 | Low | F50 |
 | P51 | Low | F51 |
 | P52 | Low | F52 |
 | P53 | Low | F56 |
@@ -853,14 +788,12 @@ Decision: accepted (comments); the deduplication and build.rs subparts are rejec
 | P58 | Low | F61 |
 | P59 | Low | F62 |
 | P60 | Low | F63 |
-| P61 | Low | F64 |
 | P62 | Low | F65 |
 | P63 | Low | F66 |
 | P64 | Low | F76 |
 | P65 | Low | F79 |
 | P66 | Low | F80 |
 | P67 | Low | F81 |
-| P68 | Low | F83 |
 | P69 | Low | F85 |
 | P70 | Low | F86 |
 | P71 | Low | F87 |
@@ -881,13 +814,12 @@ Decision: accepted (comments); the deduplication and build.rs subparts are rejec
 
 ## Totals
 
-| Severity (triage) | Findings | Accepted | Rejected | Accepted IDs | Rejected IDs |
-|---|---|---|---|---|---|
-| High | 1 | 1 | 0 | F42 | - |
-| Medium | 26 | 22 | 4 | F01, F02, F03, F19, F20, F21, F22, F23, F39, F40, F43, F54, F55, F68, F69, F70, F73, F74, F75, C01, C02, C05 | F24, F41, F71, F72 |
-| Low | 75 | 70 | 5 | F04, F05, F06, F07, F08, F09, F10, F11, F12, F13, F14, F15, F16, F25, F26, F27, F28, F29, F30, F31, F32, F33, F34, F35, F36, F37, F44, F47, F48, F49, F50, F51, F52, F56, F57, F58, F59, F60, F61, F62, F63, F64, F65, F66, F76, F78, F79, F80, F81, F83, F84, F85, F86, F87, F88, F89, F90, F91, F92, C03, C04, C06, C07, C08, C09, C10, C11, C12, C13, C14 | F17, F45, F46, F77, F82 |
-| Note | 5 | 3 | 2 | F38, F53, F67 | F18, F93 |
-| Total | 107 | 96 | 11 | | |
+| Severity (triage) | Findings | Accepted | Recorded risk | Rejected | Accepted IDs | Recorded-risk IDs | Rejected IDs |
+|---|---|---|---|---|---|---|---|
+| High | 1 | 1 | 0 | 0 | F42 | - | - |
+| Medium | 26 | 22 | 0 | 4 | F01, F02, F03, F19, F20, F21, F22, F23, F39, F40, F43, F54, F55, F68, F69, F70, F73, F74, F75, C01, C02, C05 | - | F24, F41, F71, F72 |
+| Low | 75 | 62 | 8 | 5 | F04, F05, F06, F08, F09, F10, F11, F12, F13, F14, F15, F16, F26, F27, F28, F30, F31, F32, F33, F34, F35, F37, F47, F48, F49, F51, F52, F56, F57, F58, F59, F60, F61, F62, F63, F65, F66, F76, F78, F79, F80, F81, F84, F85, F86, F87, F88, F89, F90, F91, F92, C03, C04, C06, C07, C08, C09, C10, C11, C12, C13, C14 | F07, F25, F29, F36, F44, F50, F64, F83 | F17, F45, F46, F77, F82 |
+| Note | 5 | 3 | 0 | 2 | F38, F53, F67 | - | F18, F93 |
+| Total | 107 | 88 | 8 | 11 | | | |
 
-Triage severities differ from the code audit's totals (Critical 0, High 1, Medium 27, Low 74, Note 5) by exactly one move: F56 from Medium to Low (P53). The audit document stays as the record; this plan is the step 4 scope. Every accepted finding maps to exactly one item as the closure table shows, and the eleven rejected findings carry one line each above.
-
+Triage severities differ from the code audit's totals (Critical 0, High 1, Medium 27, Low 74, Note 5) by exactly one move: F56 from Medium to Low (P53). Re-triage under the step 3 gate in audit-process-manual.md (9374622) moved eight Low findings (F07, F25, F29, F36, F44, F50, F64, F83) from accepted items to recorded risks; they stay real and stay out of the step 4 scope. The audit document stays as the record; this plan is the step 4 scope. Every accepted finding maps to exactly one item as the closure table shows, the eight recorded risks carry one line each above, and the eleven rejected findings carry one line each.
