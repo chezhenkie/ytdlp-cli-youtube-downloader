@@ -33,6 +33,11 @@ impl fmt::Display for ParseError {
 
 const MAX_DEPTH: usize = 128;
 
+/// Per-object key cap for the settings parse (P36): the linear
+/// `set` scan would make a many-key file quadratic, so the 129th
+/// distinct key refuses the parse. The product writes 18 keys.
+pub const MAX_OBJECT_KEYS: usize = 128;
+
 pub fn parse(text: &str) -> Result<Value, ParseError> {
     let mut p = Parser {
         b: text.as_bytes(),
@@ -156,6 +161,9 @@ impl Parser<'_> {
                     // python dict assignment: duplicate keys keep the first
                     // position and the last value
                     set(&mut fields, &key, val);
+                    if fields.len() > MAX_OBJECT_KEYS {
+                        return Err(self.err("too many keys"));
+                    }
                     self.skip_ws();
                     match self.peek() {
                         Some(b',') => self.i += 1,
@@ -733,6 +741,25 @@ mod tests {
             ("a", Value::Int(2)),
         ]);
         assert_eq!(render(&dup), "{\n  \"a\": 2,\n  \"b\": 3\n}");
+    }
+
+    /// P36: the 129th distinct key refuses the parse; duplicates of
+    /// one key stay one field.
+    #[test]
+    fn parser_caps_object_keys() {
+        let mut text = String::from("{");
+        for i in 0..MAX_OBJECT_KEYS {
+            if i > 0 {
+                text.push(',');
+            }
+            text.push_str(&format!("\"k{i}\":0"));
+        }
+        text.push('}');
+        assert!(parse(&text).is_ok(), "128 keys parse");
+        let mut over = text[..text.len() - 1].to_string();
+        over.push_str(",\"one_more\":0}");
+        let err = parse(&over).unwrap_err();
+        assert!(err.to_string().contains("too many keys"), "{err}");
     }
 
     #[test]

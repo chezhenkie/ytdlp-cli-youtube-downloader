@@ -406,11 +406,33 @@ pub fn render_settings_file(s: &Obj) -> String {
     out
 }
 
+/// The load read's byte cap (P36): a generated settings file is a
+/// few hundred bytes across 18 keys, so 256 KiB is far past every
+/// legitimate file and bounds the read before any parse.
+const MAX_SETTINGS_BYTES: usize = 256 * 1024;
+
 /// `Path.read_text(encoding="utf-8")`: strict UTF-8 with python's universal
 /// newline translation (CRLF and lone CR become LF). Used for the load
 /// parse and the save skip-compare so both sides see python's text.
-fn read_text(path: &Path) -> io::Result<String> {
-    let bytes = std::fs::read(path)?;
+/// With `limit`, a file past the cap refuses before any parse.
+fn read_text_limited(path: &Path, limit: Option<usize>) -> io::Result<String> {
+    let bytes = match limit {
+        Some(cap) => {
+            use std::io::Read as _;
+            let mut buf = Vec::new();
+            std::fs::File::open(path)?
+                .take((cap + 1) as u64)
+                .read_to_end(&mut buf)?;
+            if buf.len() > cap {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "settings file exceeds the 256 KiB load cap",
+                ));
+            }
+            buf
+        }
+        None => std::fs::read(path)?,
+    };
     let text = String::from_utf8(bytes)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "not valid UTF-8"))?;
     if !text.contains('\r') {
@@ -431,6 +453,10 @@ fn read_text(path: &Path) -> io::Result<String> {
     Ok(out)
 }
 
+fn read_text(path: &Path) -> io::Result<String> {
+    read_text_limited(path, None)
+}
+
 /// Python: `"settings unreadable (%s), using defaults" % exc` - the payload
 /// is shape-gated, the wording around it is pinned.
 fn unreadable_message(payload: &str) -> String {
@@ -445,7 +471,7 @@ pub fn load_settings(path: &Path) -> Result<LoadOutcome, ShapeError> {
         let notes = coerce_settings(&mut s);
         return Ok(LoadOutcome::Loaded { settings: s, notes });
     }
-    let text = match read_text(path) {
+    let text = match read_text_limited(path, Some(MAX_SETTINGS_BYTES)) {
         Ok(t) => t,
         Err(e) => {
             return Ok(LoadOutcome::Unreadable {
@@ -941,6 +967,46 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// P36: past the byte cap or the key cap the load answers the
+    /// same visible unreadable fallback with the defaults.
+    #[test]
+    fn load_caps_oversized_files_and_key_counts() {
+        // byte cap: a valid JSON file past 256 KiB
+        let dir = temp_case("oversize");
+        let mut text = String::from("{\"video_container\": \"");
+        text.push_str(&"x".repeat(300 * 1024));
+        text.push_str("\"}\n");
+        let path = write_file(&dir, "settings.json", text.as_bytes());
+        match load_settings(&path).unwrap() {
+            LoadOutcome::Unreadable { settings, message } => {
+                assert_eq!(settings, defaults());
+                assert!(message.contains("256 KiB"), "{message}");
+            }
+            other => panic!("oversize: unexpected outcome {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // key cap: a thousand keys in a small file
+        let dir = temp_case("manykeys");
+        let mut text = String::from("{");
+        for i in 0..1000 {
+            if i > 0 {
+                text.push(',');
+            }
+            text.push_str(&format!("\"k{i}\":0"));
+        }
+        text.push('}');
+        let path = write_file(&dir, "settings.json", text.as_bytes());
+        match load_settings(&path).unwrap() {
+            LoadOutcome::Unreadable { settings, message } => {
+                assert_eq!(settings, defaults());
+                assert!(message.contains("too many keys"), "{message}");
+            }
+            other => panic!("manykeys: unexpected outcome {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
