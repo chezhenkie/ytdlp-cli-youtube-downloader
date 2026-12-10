@@ -424,10 +424,10 @@ fn recv_before<T>(rx: &mpsc::Receiver<T>, deadline: std::time::Instant) -> Optio
 /// a grandchild inheriting stdout after the kill - answers empty
 /// results and the run still returns within the bound.
 fn drain_pumps(
-    out_rx: &mpsc::Receiver<Vec<String>>,
+    out_rx: &mpsc::Receiver<(Vec<String>, Option<String>)>,
     err_rx: &mpsc::Receiver<Vec<String>>,
     timeout: Duration,
-) -> (Vec<String>, Vec<String>) {
+) -> ((Vec<String>, Option<String>), Vec<String>) {
     let deadline = std::time::Instant::now() + timeout;
     (
         recv_before(out_rx, deadline).unwrap_or_default(),
@@ -468,12 +468,22 @@ pub fn run_download(
     } = spawned;
     let live = stage.map(Stage::live_handle);
 
-    let (out_tx, out_rx) = mpsc::channel::<Vec<String>>();
+    let (out_tx, out_rx) = mpsc::channel::<(Vec<String>, Option<String>)>();
     std::thread::spawn(move || {
         let mut codes: Vec<String> = Vec::new();
         let mut reader = stdout;
         let mut buf: Vec<u8> = Vec::with_capacity(512);
-        while let Ok(true) = run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE) {
+        let mut read_err: Option<String> = None;
+        loop {
+            match run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(e) => {
+                    // a pump read error is named, never a silent break (P33)
+                    read_err = Some(ascii_safe(&format!("read error: {e}")));
+                    break;
+                }
+            }
             let decoded = String::from_utf8_lossy(&buf);
             let line = py_rstrip(&decoded);
             if let Some(rest) = line.strip_prefix("[download]") {
@@ -503,7 +513,7 @@ pub fn run_download(
                 codes.push(sub_code(py_strip(rest)));
             }
         }
-        let _ = out_tx.send(codes);
+        let _ = out_tx.send((codes, read_err));
     });
 
     let (err_tx, err_rx) = mpsc::channel::<Vec<String>>();
@@ -511,7 +521,19 @@ pub fn run_download(
         let mut tail: Vec<String> = Vec::new();
         let mut reader = stderr;
         let mut buf: Vec<u8> = Vec::with_capacity(512);
-        while let Ok(true) = run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE) {
+        loop {
+            match run::read_line_capped(&mut *reader, &mut buf, run::MAX_PUMP_LINE) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(e) => {
+                    // appended to the run's error text, not swallowed (P33)
+                    tail.push(format!("read error: {e}"));
+                    if tail.len() > 6 {
+                        tail.remove(0);
+                    }
+                    break;
+                }
+            }
             let decoded = String::from_utf8_lossy(&buf);
             let line = py_rstrip(&decoded);
             if !line.is_empty() {
@@ -558,7 +580,8 @@ pub fn run_download(
         Finish::Rc(rc) => {
             // python joins each pump with a 2.0 s timeout; the two
             // completions share that one bound now (P27)
-            let (sub_codes, tail) = drain_pumps(&out_rx, &err_rx, Duration::from_millis(2000));
+            let ((sub_codes, read_err), tail) =
+                drain_pumps(&out_rx, &err_rx, Duration::from_millis(2000));
             let mut err = String::new();
             for line in tail.iter().rev() {
                 if line.contains("ERROR") || line.to_lowercase().contains("error") {
@@ -570,6 +593,11 @@ pub fn run_download(
                 && let Some(last) = tail.last()
             {
                 err = py_strip(last).to_string();
+            }
+            if err.is_empty()
+                && let Some(re) = read_err
+            {
+                err = re;
             }
             (rc, false, ascii_safe(&err), sub_codes)
         }
@@ -602,6 +630,9 @@ enum StopKind {
 enum OfferProbe {
     Offer(OfferedTracks),
     Missing,
+    /// The probe itself failed (spawn or nonzero exit), named so the
+    /// walk can say so instead of reading as "no tracks offered" (P33).
+    Failed(String),
     Stopped(StopKind),
 }
 
@@ -730,8 +761,14 @@ fn probe_offered_tracks(binary: &str, url: &str, rt: &mut RunRt) -> OfferProbe {
         "%(automatic_captions)l".to_string(),
         url.to_string(),
     ];
-    let Ok(spawned) = (rt.spawn)(binary, &opts) else {
-        return OfferProbe::Missing;
+    let spawned = match (rt.spawn)(binary, &opts) {
+        Ok(spawned) => spawned,
+        Err(e) => {
+            return OfferProbe::Failed(format!(
+                "could not start yt-dlp: {}",
+                ascii_safe(&e.to_string())
+            ));
+        }
     };
     let Spawned {
         stdout,
@@ -772,31 +809,39 @@ fn probe_offered_tracks(binary: &str, url: &str, rt: &mut RunRt) -> OfferProbe {
         let _ = err_tx.send(());
     });
     let mut watch = (rt.watch)();
-    let stop = loop {
-        if child.poll().is_some() {
-            break None;
+    let mut stop_kind: Option<StopKind> = None;
+    let mut exit_rc: Option<i64> = None;
+    loop {
+        if let Some(rc) = child.poll() {
+            exit_rc = Some(rc);
+            break;
         }
         if watch.escape_hit() {
             (rt.kill)(&mut *child);
-            break Some(StopKind::Escape);
+            stop_kind = Some(StopKind::Escape);
+            break;
         }
         if (rt.interrupted)() {
             (rt.kill)(&mut *child);
-            break Some(StopKind::Interrupt);
+            stop_kind = Some(StopKind::Interrupt);
+            break;
         }
         (rt.sleep_frame)();
-    };
+    }
     drop(watch);
     // Both reader threads are joined through their completion sends
     // under one shared bound, on the stop return and on exit (P27).
     let deadline = std::time::Instant::now() + Duration::from_millis(2000);
-    if let Some(kind) = stop {
+    if let Some(kind) = stop_kind {
         let _ = recv_before(&rx, deadline);
         let _ = recv_before(&err_rx, deadline);
         return OfferProbe::Stopped(kind);
     }
     let lines = recv_before(&rx, deadline).unwrap_or_default();
     let _ = recv_before(&err_rx, deadline);
+    if let Some(rc) = exit_rc.filter(|rc| *rc != 0) {
+        return OfferProbe::Failed(format!("yt-dlp exited rc={rc}"));
+    }
     let Some(first) = lines.first() else {
         return OfferProbe::Missing;
     };
@@ -874,6 +919,18 @@ fn retry_offered_tracks(
     }
     let offer = match probe_offered_tracks(binary, url, rt) {
         OfferProbe::Stopped(kind) => return FallbackEnd::Stopped(kind),
+        OfferProbe::Failed(msg) => {
+            // one line naming the probe failure; the pass verdict stands
+            st.done(Some(&format!(
+                "{label}subtitle fallback - probe failed: {msg}"
+            )));
+            return FallbackEnd::Done {
+                rc,
+                err,
+                codes,
+                files,
+            };
+        }
         OfferProbe::Missing => {
             return FallbackEnd::Done {
                 rc,
@@ -2516,6 +2573,101 @@ mod tests {
         ));
     }
 
+    /// P33: a probe that cannot spawn names the failure instead of
+    /// reading as an empty offer.
+    #[test]
+    fn offered_probe_names_a_spawn_failure() {
+        let mut rt = RunRt {
+            spawn: Box::new(
+                |_binary: &str, _opts: &[String]| -> std::io::Result<Spawned> {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "no yt-dlp",
+                    ))
+                },
+            ),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                }) as Box<dyn EscapeWatch>
+            }),
+            kill: Box::new(|_child| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        match probe_offered_tracks("yt-dlp", "u", &mut rt) {
+            OfferProbe::Failed(msg) => {
+                assert_eq!(msg, "could not start yt-dlp: no yt-dlp");
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+    }
+
+    /// A reader whose every read fails (P33 pump error).
+    struct FailingReader;
+
+    impl std::io::Read for FailingReader {
+        fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "pipe broke",
+            ))
+        }
+    }
+
+    impl std::io::BufRead for FailingReader {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "pipe broke",
+            ))
+        }
+
+        fn consume(&mut self, _amt: usize) {}
+    }
+
+    /// P33: a pump read error lands in the run's error text on either
+    /// pipe instead of breaking the pump silently.
+    #[test]
+    fn a_pump_read_error_is_appended_to_the_run_error() {
+        for stdout_fails in [true, false] {
+            let mut rt = RunRt {
+                spawn: Box::new(move |_binary, _opts| {
+                    let stdout: Box<dyn std::io::BufRead + Send> = if stdout_fails {
+                        Box::new(FailingReader)
+                    } else {
+                        Box::new(std::io::Cursor::new(Vec::new()))
+                    };
+                    let stderr: Box<dyn std::io::BufRead + Send> = if stdout_fails {
+                        Box::new(std::io::Cursor::new(Vec::new()))
+                    } else {
+                        Box::new(FailingReader)
+                    };
+                    Ok(Spawned {
+                        stdout,
+                        stderr,
+                        child: Box::new(ScriptedHandle {
+                            polls: vec![Some(3)].into(),
+                        }),
+                    })
+                }),
+                watch: Box::new(|| {
+                    Box::new(ScriptedWatch {
+                        hits: Vec::new().into(),
+                    }) as Box<dyn EscapeWatch>
+                }),
+                kill: Box::new(|_child| {}),
+                interrupted: Box::new(|| false),
+                sleep_frame: Box::new(|| {}),
+                interrupt_scope: None,
+            };
+            let (rc, stopped, err, _codes) = run_download("yt-dlp", &[], None, false, &mut rt);
+            assert_eq!((rc, stopped), (3, false));
+            assert_eq!(err, "read error: pipe broke", "stdout_fails={stdout_fails}");
+        }
+    }
+
     type KillFlag = std::rc::Rc<std::cell::Cell<i64>>;
 
     /// Recorded spawn calls: (binary, argv).
@@ -2599,19 +2751,20 @@ mod tests {
     /// within the bound instead of a second sequential wait.
     #[test]
     fn drain_pumps_awaits_both_completions_under_one_deadline() {
-        let (out_tx, out_rx) = mpsc::channel::<Vec<String>>();
+        let (out_tx, out_rx) = mpsc::channel::<(Vec<String>, Option<String>)>();
         let (err_tx, err_rx) = mpsc::channel::<Vec<String>>();
-        out_tx.send(vec!["en".to_string()]).unwrap();
+        out_tx.send((vec!["en".to_string()], None)).unwrap();
         err_tx.send(vec!["tail".to_string()]).unwrap();
-        let (codes, tail) = drain_pumps(&out_rx, &err_rx, Duration::from_millis(50));
+        let ((codes, read_err), tail) = drain_pumps(&out_rx, &err_rx, Duration::from_millis(50));
         assert_eq!(codes, vec!["en".to_string()]);
+        assert_eq!(read_err, None);
         assert_eq!(tail, vec!["tail".to_string()]);
 
-        let (out_tx, out_rx) = mpsc::channel::<Vec<String>>();
+        let (out_tx, out_rx) = mpsc::channel::<(Vec<String>, Option<String>)>();
         let (err_tx, err_rx) = mpsc::channel::<Vec<String>>();
         let started = std::time::Instant::now();
-        let (codes, tail) = drain_pumps(&out_rx, &err_rx, Duration::from_millis(50));
-        assert!(codes.is_empty() && tail.is_empty());
+        let ((codes, read_err), tail) = drain_pumps(&out_rx, &err_rx, Duration::from_millis(50));
+        assert!(codes.is_empty() && read_err.is_none() && tail.is_empty());
         assert!(
             started.elapsed() < Duration::from_secs(1),
             "one shared 50 ms bound, not two"
@@ -3489,6 +3642,79 @@ mod tests {
         );
         assert!(!printed.contains("none available"), "{printed}");
         assert!(!printed.contains("could not download"), "{printed}");
+    }
+
+    /// P33: a probe exiting nonzero ends the walk with one
+    /// probe-failure line and the pass verdict stands (the media pass
+    /// still runs and answers the run).
+    #[test]
+    fn a_probe_exiting_nonzero_names_itself_in_the_walk() {
+        let mut world = InstallWorld::new("sub-probefail", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let calls: SpawnCalls = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let mut rt = RunRt {
+            spawn: Box::new(move |binary: &str, args: &[String]| {
+                seen.lock()
+                    .unwrap()
+                    .push((binary.to_string(), args.to_vec()));
+                let has = |needle: &str| args.iter().any(|a| a == needle);
+                let (stdout, stderr, rc) = if has("--print") {
+                    ("en\nde\nNA\n".to_string(), String::new(), 3)
+                } else if has("--write-subs") {
+                    (
+                        String::new(),
+                        "ERROR: HTTP Error 429: Too Many Requests\n".to_string(),
+                        1,
+                    )
+                } else {
+                    (String::new(), String::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(stderr.into_bytes())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        let sink = world.sink();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_download(&s, "https://x/y", &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 0, "the media pass verdict stands");
+        let calls = calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 3, "subs pass, probe, media: {calls:?}");
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("subtitle fallback - probe failed: yt-dlp exited rc=3"),
+            "{printed}"
+        );
+        assert!(
+            !printed.contains("subtitle fallback - video language"),
+            "{printed}"
+        );
+        assert!(
+            !printed.contains("subtitle fallback - offered track"),
+            "{printed}"
+        );
     }
 
     #[test]
