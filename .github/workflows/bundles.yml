@@ -113,7 +113,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary (crt-static from repo .cargo/config.toml)
         working-directory: rust-src
-        run: cargo build --release -p ytsumrizer
+        run: cargo build --locked --release -p ytsumrizer
       - name: verify payload pins and assemble
         shell: pwsh
         run: |
@@ -326,7 +326,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary (arm64)
         working-directory: rust-src
-        run: cargo build --release -p ytsumrizer
+        run: cargo build --locked --release -p ytsumrizer
       - name: verify payload pins and assemble
         shell: pwsh
         run: |
@@ -439,7 +439,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary
         working-directory: rust-src
-        run: cargo build --release -p ytsumrizer
+        run: cargo build --locked --release -p ytsumrizer
       - name: verify payload pins and assemble
         run: |
           set -euo pipefail
@@ -538,7 +538,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary
         working-directory: rust-src
-        run: cargo build --release -p ytsumrizer
+        run: cargo build --locked --release -p ytsumrizer
       - name: verify payload pins and assemble
         run: |
           set -euo pipefail
@@ -642,7 +642,7 @@ jobs:
           sudo apt-get install -y musl-tools
       - name: build the musl release binary
         working-directory: rust-src
-        run: cargo build --release -p ytsumrizer --target x86_64-unknown-linux-musl
+        run: cargo build --locked --release -p ytsumrizer --target x86_64-unknown-linux-musl
       - name: assemble the bundle (no yt-dlp, no ffmpeg - apk provides the runtime; the first-party srtstripper and the static converter ride along)
         run: |
           set -euo pipefail
@@ -722,7 +722,7 @@ jobs:
           sudo apt-get install -y musl-tools
       - name: build the musl release binary
         working-directory: rust-src
-        run: cargo build --release -p ytsumrizer --target aarch64-unknown-linux-musl
+        run: cargo build --locked --release -p ytsumrizer --target aarch64-unknown-linux-musl
       - name: assemble the bundle (no yt-dlp, no ffmpeg - apk provides the runtime; the first-party srtstripper and the static converter ride along)
         run: |
           set -euo pipefail
@@ -797,7 +797,7 @@ jobs:
           toolchain: 1.98.0
       - name: build the release binary
         working-directory: rust-src
-        run: cargo build --release -p ytsumrizer
+        run: cargo build --locked --release -p ytsumrizer
       - name: verify payload pins, assemble the tree and build the pkg
         run: |
           set -euo pipefail

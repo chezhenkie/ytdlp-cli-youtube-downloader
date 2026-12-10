@@ -32,18 +32,18 @@ jobs:
       - name: fmt
         run: cargo fmt --all --check
       - name: clippy, warnings denied
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: unit tests
         run: |
-          cargo build --workspace
-          cargo test --workspace
+          cargo build --locked --workspace
+          cargo test --locked --workspace
       - name: cross-check linux-musl (ubuntu only; ring builds C, so no pure cross)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools
           rustup target add --toolchain 1.98.0 x86_64-unknown-linux-musl
-          cargo check --workspace --target x86_64-unknown-linux-musl
+          cargo check --locked --workspace --target x86_64-unknown-linux-musl
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: runner.os == 'Linux'
         with:
@@ -86,7 +86,7 @@ jobs:
         with:
           python-version: '3.14.4'
       - name: release build, crt-static from repo .cargo/config.toml
-        run: cargo build --release --workspace
+        run: cargo build --locked --release --workspace
       - name: sizes
         shell: pwsh
         run: |
@@ -112,7 +112,7 @@ jobs:
         shell: pwsh
         run: |
           $env:RUSTFLAGS = "-C target-feature=-crt-static"
-          cargo build --release -p ytsumrizer --target-dir target/nocrt
+          cargo build --locked --release -p ytsumrizer --target-dir target/nocrt
           $dump = python tools/pe_imports.py target/nocrt/release/ytsumrizer.exe
           $dump
           if (-not ($dump -match "vcruntime")) { throw "red self-test failed: no vcruntime import in the dynamic-CRT build" }
@@ -140,9 +140,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
       - name: release build, gnu
-        run: cargo build --release -p ytsumrizer
+        run: cargo build --locked --release -p ytsumrizer
       - name: release build, musl
-        run: cargo build --release -p ytsumrizer --target x86_64-unknown-linux-musl
+        run: cargo build --locked --release -p ytsumrizer --target x86_64-unknown-linux-musl
       - name: sizes and formats
         run: |
           ls -l target/release/ytsumrizer target/x86_64-unknown-linux-musl/release/ytsumrizer
