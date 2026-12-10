@@ -957,7 +957,11 @@ fn print_out(sink: &SharedSink, text: &str) {
     tty::emit_line(sink, text);
 }
 
-fn shape_abort(shape: ShapeKind) -> i32 {
+/// A settings-shape refusal is a run end like every other: the work
+/// folder is removed before the refusal is printed (P30), so no
+/// temp intermediates survive any ending.
+fn shape_abort(shape: ShapeKind, s: &Obj, auto: Option<&str>, root: &str) -> i32 {
+    drop_temp_dir_force(s, auto, root);
     tty::write_stderr(&format!(
         "ytsumrizer: settings value refused with python shape {}\n",
         shape.token()
@@ -984,7 +988,7 @@ fn preflight(s: &Obj, ctx: &mut DownloadCtx, kind: &str) -> Result<(String, Opti
             );
             return Err(2);
         }
-        Err(shape) => return Err(shape_abort(shape)),
+        Err(shape) => return Err(shape_abort(shape, s, ctx.auto, ctx.root)),
     };
 
     // sub-second preflight checks share one grouped stage line
@@ -999,7 +1003,7 @@ fn preflight(s: &Obj, ctx: &mut DownloadCtx, kind: &str) -> Result<(String, Opti
         Ok(dir) => dir,
         Err(shape) => {
             st.done(None);
-            return Err(shape_abort(shape));
+            return Err(shape_abort(shape, s, ctx.auto, ctx.root));
         }
     };
     if vrc != 0 || ver.is_empty() {
@@ -1072,11 +1076,11 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
     let mut has_node = || which("node").is_some();
     let opts = match args::build_args(s, url, ffdir.as_deref(), ctx.root, ctx.auto, &mut has_node) {
         Ok(opts) => opts,
-        Err(shape) => return shape_abort(shape),
+        Err(shape) => return shape_abort(shape, s, ctx.auto, ctx.root),
     };
     let outdir = match resolve::resolve_outdir(s, ctx.auto, ctx.root) {
         Ok(dir) => dir,
-        Err(shape) => return shape_abort(shape),
+        Err(shape) => return shape_abort(shape, s, ctx.auto, ctx.root),
     };
 
     // FR-9: the subtitle pass runs before the media pass, so the subtitle
@@ -1108,7 +1112,7 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
             Ok(opts) => opts,
             Err(shape) => {
                 st2.done(None);
-                return shape_abort(shape);
+                return shape_abort(shape, s, ctx.auto, ctx.root);
             }
         };
         let sub_started = now_secs();
@@ -1163,7 +1167,7 @@ pub fn do_download(s: &Obj, url: &str, ctx: &mut DownloadCtx, rt: &mut RunRt) ->
                 }
                 FallbackEnd::Abort(shape) => {
                     st2.done(None);
-                    return shape_abort(shape);
+                    return shape_abort(shape, s, ctx.auto, ctx.root);
                 }
                 FallbackEnd::Done {
                     rc,
@@ -1430,7 +1434,7 @@ pub fn do_summary_core(
     };
     let outdir = match resolve::resolve_outdir(s, ctx.auto, ctx.root) {
         Ok(dir) => dir,
-        Err(shape) => return shape_abort(shape),
+        Err(shape) => return shape_abort(shape, s, ctx.auto, ctx.root),
     };
 
     let langs_text = match config::get(s, "subtitle_langs") {
@@ -1457,7 +1461,7 @@ pub fn do_summary_core(
         Ok(opts) => opts,
         Err(shape) => {
             st.done(None);
-            return shape_abort(shape);
+            return shape_abort(shape, s, ctx.auto, ctx.root);
         }
     };
     let sub_started = now_secs();
@@ -1512,7 +1516,7 @@ pub fn do_summary_core(
             }
             FallbackEnd::Abort(shape) => {
                 st.done(None);
-                return shape_abort(shape);
+                return shape_abort(shape, s, ctx.auto, ctx.root);
             }
             FallbackEnd::Done { rc: r, .. } => {
                 rc = r;
@@ -1657,7 +1661,7 @@ pub fn do_summary_core(
         &mut has_node,
     ) {
         Ok(opts) => opts,
-        Err(shape) => return shape_abort(shape),
+        Err(shape) => return shape_abort(shape, s, ctx.auto, ctx.root),
     };
     let desc_before_audio = descriptions_snapshot(&outdir);
     let started = now_secs();
@@ -1894,7 +1898,7 @@ fn convertok_name_matches(name: &str, title: &str) -> bool {
 pub fn do_convertok_list(inputs: &[String], s: &Obj, ctx: &mut DownloadCtx) -> i32 {
     let outdir = match resolve::resolve_outdir(s, ctx.auto, ctx.root) {
         Ok(dir) => dir,
-        Err(shape) => return shape_abort(shape),
+        Err(shape) => return shape_abort(shape, s, ctx.auto, ctx.root),
     };
     let mut done: Vec<String> = Vec::new();
     let mut ok = true;
@@ -2338,6 +2342,28 @@ mod tests {
         assert!(!work.exists(), "contents and all");
         // a missing folder is quiet
         drop_temp_dir_force(&s, None, &root);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P30: a shape abort is a run end like every other - the work
+    /// folder and its intermediates are gone and the rc stays 1.
+    #[test]
+    fn shape_abort_removes_the_work_folder() {
+        let dir = scratch("shapeabort");
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let work = out.join(resolve::TEMP_DIR_NAME);
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("v.mp4.part"), b"fresh partial").unwrap();
+        let mut s = config::defaults();
+        config::set(
+            &mut s,
+            "output_dir",
+            Value::Str(out.to_string_lossy().into_owned()),
+        );
+        let root = dir.to_string_lossy().into_owned();
+        assert_eq!(shape_abort(ShapeKind::TypeError, &s, None, &root), 1);
+        assert!(!work.exists(), "no temp intermediates survive the abort");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
