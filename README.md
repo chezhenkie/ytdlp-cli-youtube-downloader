@@ -49,7 +49,7 @@ Output goes to `ytsumrizer-downloads` on the desktop when a desktop folder is kn
 | 13 | auto update | on, daily check |
 | 14 | quit | |
 
-An agent can do the summary run for you. Ask with `@ytsumrizer` plus one or more YouTube links, and the agent downloads the subtitles, strips them, writes a markdown summary per video, converts each summary to html and cleans up its downloads. The prerequisite is an installed, current ytsumrizer on PATH whose Windows bundle carries `resources/foton-md-html-converter-x64.exe`, the converter the conversion step runs. When the product is missing or too old, the agent offers to install the current release for you and installs nothing without your agreement.
+An agent can do the summary run for you. Ask with `@ytsumrizer` plus one or more YouTube links, and the agent downloads the subtitles, strips them, writes a markdown summary per video, converts each summary to html and cleans up its downloads. The prerequisite is an installed, current ytsumrizer on PATH whose bundle carries the platform converter in `resources/`, which the conversion step runs. When the product is missing or too old, the agent offers to install the current release for you and installs nothing without your agreement.
 
 ## Install
 
@@ -108,7 +108,7 @@ What a machine needs to run a bundle. The full detail is in `requirements.md`; t
 - Disk and network: the program folder must be writable (`config/settings.json` sits beside the executable and a self-update replaces it) and the output folder must have room for the downloads and the work folder. Outbound HTTPS only, to the sites yt-dlp supports and to GitHub for `install.sh`, the release check and the updater; no inbound port is opened and no service runs. Proxy settings come from `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, or from the system proxy on Windows.
 - Terminal and clipboard: the menu needs an interactive terminal and the direct keys read the system clipboard. On Linux one of `wl-paste`, `xclip` or `xsel` must be on PATH, or paste the link at the prompt instead.
 - Permissions and signing: the Windows setup needs no administrator; the macOS pkg needs an administrator account; `install.sh` needs no root but does need `curl`, `tar`, `awk` and `sha256sum` or `shasum`, and `~/.local/bin` on PATH. The Windows setup and the macOS pkg are unsigned (SmartScreen: More info, then Run anyway; macOS: Open Anyway at first launch).
-- Agent skill: the ytsumrizer product installed and on PATH (see Install above); the skill folder alone runs nothing. The conversion step also needs a Windows bundle, which carries the converter; on Linux and macOS that step reports the converter not found during development.
+- Agent skill: the ytsumrizer product installed and on PATH (see Install above); the skill folder alone runs nothing. The conversion step runs the converter from the bundle's `resources/`; every current bundle carries its platform build there.
 
 ## Bundles
 
@@ -116,12 +116,12 @@ What a machine needs to run a bundle. The full detail is in `requirements.md`; t
 |---|---|---|
 | Windows x64 | `ytsumrizer-<ver>-windows.zip` | cli, yt-dlp with its runtime, ffmpeg, srt stripper, converter |
 | Windows x64 installer | `ytsumrizer-<ver>-windows-setup.exe` | the same payload, per-user install and PATH entry, converter included |
-| Windows arm64 | `ytsumrizer-<ver>-windows-arm64.zip` | arm64 cli, yt-dlp and srt stripper, x64 ffmpeg and x64 converter |
-| Linux x64 | `ytsumrizer-<ver>-linux.tar.gz` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
-| Linux arm64 | `ytsumrizer-<ver>-linux-arm64.tar.gz` | the same payload, arm64 builds |
-| Linux x64, musl | `ytsumrizer-<ver>-linux-musl.tar.gz` | cli and srt stripper; yt-dlp and ffmpeg from apk |
+| Windows arm64 | `ytsumrizer-<ver>-windows-arm64.zip` | arm64 cli, yt-dlp and srt stripper, x64 ffmpeg and arm64 converter |
+| Linux x64 | `ytsumrizer-<ver>-linux.tar.gz` | cli, yt-dlp with its runtime, ffmpeg, srt stripper, converter |
+| Linux arm64 | `ytsumrizer-<ver>-linux-arm64.tar.gz` | the same payload, arm64 builds, converter included |
+| Linux x64, musl | `ytsumrizer-<ver>-linux-musl.tar.gz` | cli, srt stripper and converter; yt-dlp and ffmpeg from apk |
 | Linux arm64, musl | `ytsumrizer-<ver>-linux-arm64-musl.tar.gz` | the same, arm64 builds |
-| macOS arm64 | `ytsumrizer-<ver>-macos-arm64.pkg` | cli, yt-dlp with its runtime, ffmpeg, srt stripper |
+| macOS arm64 | `ytsumrizer-<ver>-macos-arm64.pkg` | cli, yt-dlp with its runtime, ffmpeg, srt stripper, converter |
 
 `<ver>` is the release tag. The release notes for each tag carry the sizes and sha256 digests, and `install.sh` checks the digest before it unpacks.
 
@@ -142,7 +142,7 @@ GPL-2.0.txt
 GPL-3.0.txt
 ```
 
-`ytsumrizer.exe` is the program. `config/settings.json` is not in the bundle; the first run creates it beside the program with the menu defaults. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle and, in the Windows bundles during development, the converter (`foton-md-html-converter-x64.exe`) beside them. The Windows, Linux glibc and macOS bundles also carry `README.md`, `CHANGELOG.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `GPL-2.0.txt` and `GPL-3.0.txt` beside the program (macOS also carries `uninstall-macos.sh`); the musl bundles carry the four documents without the GPL texts. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
+`ytsumrizer.exe` is the program. `config/settings.json` is not in the bundle; the first run creates it beside the program with the menu defaults. `bin/` holds what the program starts: `yt-dlp.exe` with its `_internal` folder, `ffmpeg.exe` and `srtstripper.exe`. `resources/` holds the images shipped with the bundle and the platform converter beside them (on Windows x86_64 the converter file is `foton-md-html-converter-x64.exe`; the other bundles stage their platform build under its own name). The Windows, Linux glibc and macOS bundles also carry `README.md`, `CHANGELOG.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md`, `GPL-2.0.txt` and `GPL-3.0.txt` beside the program (macOS also carries `uninstall-macos.sh`); the musl bundles carry the four documents without the GPL texts. Linux and macOS use the same names without `.exe`. The musl bundles carry only `bin/srtstripper`; their yt-dlp and ffmpeg come from `apk add yt-dlp`.
 
 `bin/_internal` is the Python runtime yt-dlp runs on: the interpreter, its standard library, certificates and the modules it imports. yt-dlp is a Python program, so its official build ships that runtime beside the launcher; the installer or archive installs it once, and yt-dlp starts from it directly. It is private to this folder and must stay beside the launcher: nothing is installed system-wide, no background process runs, and removing the folder removes all of it.
 
@@ -155,13 +155,13 @@ The interactive process flow is published at [chezhenkie.github.io/ytsumrizer](h
 ## Limits
 
 - The Windows arm64 zip is the one mixed-architecture bundle: it carries the x64 ffmpeg, which Windows 11 runs under emulation.
-- The musl bundles carry the cli and the srt stripper only. `apk add yt-dlp` provides the download runtime, and that package follows its own release schedule.
+- The musl bundles carry the cli, the srt stripper and the static converter only. `apk add yt-dlp` provides the download runtime, and that package follows its own release schedule.
 - The macOS pkg is unsigned and supports macOS 15 or newer on Apple silicon. Intel Macs are not covered.
 - yt-dlp changes as YouTube changes. A format that yt-dlp cannot extract is outside this wrapper; row 12 updates the bundled yt-dlp.
 - Subtitles are requested in the configured language. When YouTube serves another track instead, the pass tries the offered tracks and reports each try; a translated caption request can be refused with HTTP 429.
 - Merging containers and converting subtitles to srt need ffmpeg. Every Windows, Linux glibc and macOS bundle carries it.
 - The work folder is `.ytsumrizer-tmp` under the output folder. It is removed when the run ends, so a large download needs the disk space and a writable output folder.
-- The converter is the Windows x86_64 build during development. Only the Windows bundles carry it, so the agent skill conversion step reports the converter not found on Linux and macOS installs.
+- The converter ships per platform in `resources/`, the static linux builds also in the musl bundles. An install whose `resources/` predates the per-platform pin reports the converter not found until the bundle is reinstalled.
 - `--update` and the tree updater do not refresh `resources/`. The converter changes only when a bundle is reinstalled.
 
 ## Checksums

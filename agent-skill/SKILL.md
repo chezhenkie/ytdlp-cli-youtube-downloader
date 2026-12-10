@@ -77,6 +77,6 @@ No other file ships in the skill folder in version one. The converter binary rea
 
 ## Limits
 
-- The bundled converter build is Windows x86_64 during development, and only the Windows bundles carry it. On a Linux or macOS install the conversion mode reports the converter not found. The final release pins per-platform converter builds and bundles them on every platform.
+- The bundled converter ships per platform in `resources/` (the static linux builds also run in the musl bundles). An install whose `resources/` predates the per-platform pin reports the converter not found until the bundle is reinstalled; `--update` does not refresh `resources/`.
 - `--update` and the tree updater refresh the `bin/` payloads and the cli member only. They do not refresh `resources/`, so the converter changes only when a bundle is reinstalled.
 - The tool never writes the summary markdown. The agent writes it from the stripped text in step 4.

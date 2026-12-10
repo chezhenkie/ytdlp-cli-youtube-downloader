@@ -7,10 +7,11 @@ license.
 
 Which of the five are inside a given artifact: the windows zip, the windows
 setup.exe and the windows arm64 zip carry yt-dlp, ffmpeg, srtstripper and the
-converter; the linux glibc tars and the macOS pkg carry yt-dlp, ffmpeg and
-srtstripper; the linux-musl bundles carry ytsumrizer and the musl build of
-srtstripper only - there yt-dlp and ffmpeg come from the system package
-manager (on Alpine, apk add yt-dlp pulls ffmpeg with it).
+converter; the linux glibc tars and the macOS pkg carry yt-dlp, ffmpeg,
+srtstripper and the converter; the linux-musl bundles carry ytsumrizer, the
+musl build of srtstripper and the static linux converter only - there
+yt-dlp and ffmpeg come from the system package manager (on Alpine, apk add
+yt-dlp pulls ffmpeg with it).
 
 1. ytsumrizer - the menu and the defaults
    MIT License. See LICENSE in this bundle.
@@ -98,10 +99,17 @@ manager (on Alpine, apk add yt-dlp pulls ffmpeg with it).
    it (the --mdconvert mode)
    MIT License, copyright 2026 westercoder.
    https://github.com/chezhenkie/foton-md-html-converter
-   Released as v1.9.0; the pinned build shipped in resources/ in the windows
-   bundles during development:
-   - foton-md-html-converter-x64.exe,
+   Released as v1.9.0; the pinned per-platform builds ship in resources/
+   under the platform file name:
+   - foton-md-html-converter-x64.exe (windows x86_64),
      sha256 5e1d341856dd74ded2ad7815f85a684dbbf8178f0dbde96cf7c7b977c770e416
-   The non-windows stages exclude the exe until per-platform builds land in
-   the final pin; on those installs the mode reports the converter not
-   found line.
+   - foton-md-html-converter-arm64.exe (windows arm64),
+     sha256 508c6069616a0698678de1b126bacee9b2656d61dc7c44dda0af2b633ba0f64a
+   - foton-md-html-converter-linux-x64,
+     sha256 9d151b7f42a78c0841de762467d27e099d6d3fc143697f9e851e217747e624fa
+   - foton-md-html-converter-linux-arm64,
+     sha256 d0f2a2790687ef3bbc28630eb965ec65d9998f0332c3471e653c1074460cbefe
+   - foton-md-html-converter-macos-arm64,
+     sha256 1b3ca242fbd7bbd907b4d0b9773a7ce797d8dc8e490c20455fc5e5e56d08fc40
+   The linux builds are static and also run in the musl bundles, which
+   stage the same two files.
