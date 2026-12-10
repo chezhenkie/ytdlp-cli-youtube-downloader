@@ -501,6 +501,10 @@ fn browse_dialog() -> Option<String> {
 
 #[cfg(unix)]
 fn posix_folder_dialog(initial: &str) -> Option<String> {
+    // P06: the dialog child runs under a 5 s deadline, killed on
+    // expiry, exactly as the clipboard grab does; a timeout answers
+    // None for that attempt, as a spawn failure did.
+    const HELPER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
     let attempts: [(&str, &[&str]); 2] = [
         ("zenity", &["--file-selection", "--directory"]),
         ("kdialog", &["--getexistingdirectory"]),
@@ -509,16 +513,17 @@ fn posix_folder_dialog(initial: &str) -> Option<String> {
         if resolve::which_from_process(program).is_none() {
             continue;
         }
-        let mut cmd = std::process::Command::new(program);
-        cmd.args(args);
+        let mut arg_vec: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         if !initial.is_empty() {
-            cmd.arg(initial);
+            arg_vec.push(initial.to_string());
         }
-        let Ok(out) = cmd.output() else {
+        let Some((success, stdout)) =
+            crate::exec::output_bounded_real(program, &arg_vec, HELPER_TIMEOUT)
+        else {
             continue;
         };
-        if out.status.success() {
-            let picked = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if success {
+            let picked = stdout.trim().to_string();
             if !picked.is_empty() {
                 return Some(picked);
             }

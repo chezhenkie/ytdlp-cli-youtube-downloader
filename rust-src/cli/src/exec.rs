@@ -20,7 +20,7 @@ mod run;
 
 pub use run::{
     ChildHandle, EscapeWatch, InterruptScope, KillFn, RunRt, SpawnFn, Spawned, WatchFn, exit_code,
-    interrupt_pending, set_interrupt,
+    interrupt_pending, output_bounded_real, set_interrupt,
 };
 
 mod mdconvert;

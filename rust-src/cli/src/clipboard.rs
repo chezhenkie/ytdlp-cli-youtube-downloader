@@ -57,7 +57,9 @@ pub fn read_clipboard() -> Option<String> {
 
 /// posix: the clipboard reader tools in preference order (wayland, X11,
 /// X11, macOS); the first one present on PATH that exits 0 with
-/// non-empty output wins.
+/// non-empty output wins. Each attempt runs under a 5 s deadline
+/// (P06): a hung clipboard owner answers None for that attempt, exactly
+/// as a spawn failure did under the old unbounded `output()` wait.
 #[cfg(unix)]
 pub fn read_clipboard() -> Option<String> {
     const ATTEMPTS: [(&str, &[&str]); 4] = [
@@ -66,17 +68,21 @@ pub fn read_clipboard() -> Option<String> {
         ("xsel", &["--clipboard", "--output"]),
         ("pbpaste", &[]),
     ];
+    const HELPER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
     for (program, args) in ATTEMPTS {
         if crate::resolve::which_from_process(program).is_none() {
             continue;
         }
-        let Ok(out) = std::process::Command::new(program).args(args).output() else {
+        let arg_vec: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        let Some((success, stdout)) =
+            crate::exec::output_bounded_real(program, &arg_vec, HELPER_TIMEOUT)
+        else {
             continue;
         };
-        if !out.status.success() {
+        if !success {
             continue;
         }
-        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let text = stdout.trim().to_string();
         if !text.is_empty() {
             return Some(text);
         }

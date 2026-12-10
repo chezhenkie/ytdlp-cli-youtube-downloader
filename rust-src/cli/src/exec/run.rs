@@ -259,6 +259,53 @@ pub fn read_all_capped(reader: &mut (dyn BufRead + Send), cap: usize) -> String 
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+/// Run one helper child to completion under a deadline (P06): both
+/// pipes drained capped on their own threads, the child polled to the
+/// deadline and killed through `kill` on expiry. Answers the success
+/// flag and the held stdout on a normal exit; None on a spawn failure
+/// or a timeout - exactly how the old unbounded `Command::output()`
+/// callers answered a spawn failure.
+pub fn output_bounded(
+    binary: &str,
+    args: &[String],
+    timeout: Duration,
+    spawn: &mut dyn FnMut(&str, &[String]) -> std::io::Result<Spawned>,
+    kill: &mut dyn FnMut(&mut dyn ChildHandle),
+) -> Option<(bool, String)> {
+    let spawned = spawn(binary, args).ok()?;
+    let Spawned {
+        stdout,
+        stderr,
+        mut child,
+    } = spawned;
+    let stderr_text = std::thread::spawn(move || {
+        let mut reader = stderr;
+        read_all_capped(&mut *reader, MAX_HELPER_OUTPUT)
+    });
+    let stdout_text = std::thread::spawn(move || {
+        let mut reader = stdout;
+        read_all_capped(&mut *reader, MAX_HELPER_OUTPUT)
+    });
+    let outcome = wait_bounded(&mut *child, timeout, &|| false, kill);
+    let stdout = stdout_text.join().unwrap_or_default();
+    let _ = stderr_text.join().unwrap_or_default();
+    match outcome {
+        BoundedWait::Rc(rc) => Some((rc == 0, stdout)),
+        BoundedWait::TimedOut | BoundedWait::Interrupted => None,
+    }
+}
+
+/// `output_bounded` over the real spawn and the real tree kill.
+pub fn output_bounded_real(
+    binary: &str,
+    args: &[String],
+    timeout: Duration,
+) -> Option<(bool, String)> {
+    let mut spawn = spawn_real;
+    let mut kill = kill_tree_real;
+    output_bounded(binary, args, timeout, &mut spawn, &mut kill)
+}
+
 static INTERRUPT_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Whether a Ctrl+C has been seen since the last download run armed the
@@ -363,6 +410,91 @@ impl RunRt {
             sleep_frame: Box::new(|| std::thread::sleep(Duration::from_secs_f64(POLL_SECS))),
             interrupt_scope: Some(InterruptScope::install()),
         }
+    }
+}
+
+#[cfg(test)]
+mod bounded_output_tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// A child that never exits until the kill flag lands (P06).
+    struct SleepChild(Arc<AtomicBool>);
+
+    impl ChildHandle for SleepChild {
+        fn poll(&mut self) -> Option<i64> {
+            if self.0.load(Ordering::SeqCst) {
+                Some(-9)
+            } else {
+                None
+            }
+        }
+        fn wait(&mut self) -> i64 {
+            -9
+        }
+        fn pid(&self) -> u32 {
+            7
+        }
+    }
+
+    struct DoneChild(i64);
+
+    impl ChildHandle for DoneChild {
+        fn poll(&mut self) -> Option<i64> {
+            Some(self.0)
+        }
+        fn wait(&mut self) -> i64 {
+            self.0
+        }
+        fn pid(&self) -> u32 {
+            7
+        }
+    }
+
+    #[test]
+    fn a_sleeping_helper_times_out_killed_and_answers_none() {
+        let killed = Arc::new(AtomicBool::new(false));
+        let spawn_flag = killed.clone();
+        let mut spawn = move |_binary: &str, _args: &[String]| {
+            Ok(Spawned {
+                stdout: Box::new(std::io::Cursor::new(Vec::new())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                child: Box::new(SleepChild(spawn_flag.clone())),
+            })
+        };
+        let kill_flag = killed.clone();
+        let mut kill = move |_child: &mut dyn ChildHandle| {
+            kill_flag.store(true, Ordering::SeqCst);
+        };
+        let started = Instant::now();
+        let got = output_bounded(
+            "sleeper",
+            &["60".to_string()],
+            Duration::from_millis(50),
+            &mut spawn,
+            &mut kill,
+        );
+        assert_eq!(got, None);
+        assert!(killed.load(Ordering::SeqCst), "the tree kill ran");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the deadline, not the sleeper, ended the wait"
+        );
+    }
+
+    #[test]
+    fn a_finished_helper_answers_its_stdout_and_success() {
+        let mut spawn = |_binary: &str, _args: &[String]| {
+            Ok(Spawned {
+                stdout: Box::new(std::io::Cursor::new(b"picked\n".to_vec())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                child: Box::new(DoneChild(0)),
+            })
+        };
+        let mut kill = |_child: &mut dyn ChildHandle| {};
+        let got = output_bounded("helper", &[], Duration::from_secs(5), &mut spawn, &mut kill);
+        assert_eq!(got, Some((true, "picked\n".to_string())));
     }
 }
 
