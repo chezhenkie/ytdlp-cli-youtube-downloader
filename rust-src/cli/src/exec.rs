@@ -1748,6 +1748,9 @@ fn convertok_title(path: &str) -> Option<String> {
         return None;
     }
     let stem = stem.strip_suffix(" - alpha").unwrap_or(stem);
+    if stem.is_empty() {
+        return None;
+    }
     if let Some(dot) = stem.rfind('.')
         && dot > 0
         && convertok_lang_segment(&stem[dot + 1..])
@@ -4044,6 +4047,37 @@ mod tests {
         );
         assert_eq!(convertok_title("plainname"), None);
         assert_eq!(convertok_title("Video.en"), None);
+        assert_eq!(convertok_title(" - alpha.txt"), None);
+    }
+
+    /// P26: an empty title after the alpha strip deletes nothing and
+    /// answers the nothing-to-delete line naming the argument.
+    #[test]
+    fn convertok_rejects_the_empty_title() {
+        let mut world = InstallWorld::new("convertok-empty", "linux");
+        let downloads = resolve::py_path_join(&world.dir, "custom-dl");
+        std::fs::create_dir_all(&downloads).unwrap();
+        for name in [".txt", ".description", ".en - alpha.txt", ".en.srt"] {
+            std::fs::write(resolve::py_path_join(&downloads, name), b"x").unwrap();
+        }
+        let lines = Arc::clone(&world.lines);
+        let mut s = config::defaults();
+        config::set(&mut s, "output_dir", Value::Str(downloads.clone()));
+        let sink = world.sink();
+        let inputs = vec![" - alpha.txt".to_string()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_convertok_list(&inputs, &s, &mut ctx)
+        });
+        assert_eq!(rc, 1);
+        for name in [".txt", ".description", ".en - alpha.txt", ".en.srt"] {
+            let kept = resolve::py_path_join(&downloads, name);
+            assert!(std::path::Path::new(&kept).exists(), "survives: {name}");
+        }
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("convertok - nothing to delete for  - alpha.txt"),
+            "{printed}"
+        );
     }
 
     /// A3: the enumerated delete set goes, a media file and a
