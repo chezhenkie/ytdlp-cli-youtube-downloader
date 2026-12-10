@@ -371,6 +371,8 @@ jobs:
           $ff = & "$stage/bin/ffmpeg.exe" -version
           if ($LASTEXITCODE -ne 0 -or "$ff" -notmatch '^ffmpeg version') { throw "staged ffmpeg probe failed: $ff" }
           Write-Host "staged ffmpeg runs: $($ff | Select-Object -First 1)"
+          python rust-src/tools/check_release_docs.py "$stage" --after rust-src/packaging/installer-after.txt
+          if ($LASTEXITCODE -ne 0) { throw "the staged release documents are stale" }
           Compress-Archive -Path $stage -DestinationPath "dist/ytsumrizer-v$ver-windows-arm64.zip"
       - name: checksums and sizes
         shell: pwsh
@@ -475,6 +477,7 @@ jobs:
           install -m 0644 rust-src/packaging/GPL-2.0.txt rust-src/packaging/GPL-3.0.txt "$stage/"
           "$stage/bin/yt-dlp" --version
           "$stage/bin/ffmpeg" -version | head -n 1
+          python3 rust-src/tools/check_release_docs.py "$stage" --after rust-src/packaging/installer-after.txt
           tar -czf "dist/ytsumrizer-v$ver-linux.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
           sha256sum *.tar.gz > SHA256SUMS
@@ -574,6 +577,7 @@ jobs:
           install -m 0644 rust-src/packaging/GPL-2.0.txt rust-src/packaging/GPL-3.0.txt "$stage/"
           "$stage/bin/yt-dlp" --version
           "$stage/bin/ffmpeg" -version | head -n 1
+          python3 rust-src/tools/check_release_docs.py "$stage" --after rust-src/packaging/installer-after.txt
           tar -czf "dist/ytsumrizer-v$ver-linux-arm64.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
           sha256sum ytsumrizer-v$ver-linux-arm64.tar.gz > SHA256SUMS
@@ -664,6 +668,7 @@ jobs:
           rm -f "$stage/resources/foton-md-html-converter-x64.exe"
           install -m 0755 payload/converter-linux-x64 "$stage/resources/foton-md-html-converter-linux-x64"
           install -m 0755 payload/srtstripper-musl "$stage/bin/srtstripper"
+          python3 rust-src/tools/check_release_docs.py "$stage" --after rust-src/packaging/installer-after.txt
           tar -czf "dist/ytsumrizer-v$ver-linux-musl.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
           sha256sum ytsumrizer-v$ver-linux-musl.tar.gz > SHA256SUMS
@@ -744,6 +749,7 @@ jobs:
           rm -f "$stage/resources/foton-md-html-converter-x64.exe"
           install -m 0755 payload/converter-linux-arm64 "$stage/resources/foton-md-html-converter-linux-arm64"
           install -m 0755 payload/srtstripper-musl "$stage/bin/srtstripper"
+          python3 rust-src/tools/check_release_docs.py "$stage" --after rust-src/packaging/installer-after.txt
           tar -czf "dist/ytsumrizer-v$ver-linux-arm64-musl.tar.gz" -C dist "ytsumrizer-v$ver"
           cd dist
           sha256sum ytsumrizer-v$ver-linux-arm64-musl.tar.gz > SHA256SUMS
@@ -847,6 +853,7 @@ jobs:
           done
           mkdir -p dist/pkg-scripts
           install -m 0755 rust-src/packaging/macos-pkg-postinstall.sh dist/pkg-scripts/postinstall
+          python3 rust-src/tools/check_release_docs.py "$app" --after rust-src/packaging/installer-after.txt
           pkgbuild --root "$root" --install-location / --scripts dist/pkg-scripts \
             --identifier com.github.chezhenkie.ytsumrizer --version "$ver" \
             "dist/ytsumrizer-v$ver-macos-arm64.pkg"
