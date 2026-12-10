@@ -239,6 +239,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "installed srtstripper failed to strip the fixture" }
           python rust-src/tools/pe_imports.py "$tdir/bin/srtstripper.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
           if ($LASTEXITCODE -ne 0) { throw "the installed srtstripper imports the dynamic CRT" }
+          python rust-src/tools/pe_imports.py "$tdir/ytsumrizer.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
+          if ($LASTEXITCODE -ne 0) { throw "the installed cli imports the dynamic CRT" }
           $mdDir = "$PWD/md-proof"
           New-Item -ItemType Directory -Force $mdDir | Out-Null
           Set-Content -Encoding ascii "$mdDir/fixture.md" "# Fixture", "", "Hello converter."
@@ -294,6 +296,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "bundle srtstripper failed to strip the fixture" }
           python rust-src/tools/pe_imports.py "$root/bin/srtstripper.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
           if ($LASTEXITCODE -ne 0) { throw "the srtstripper imports the dynamic CRT" }
+          python rust-src/tools/pe_imports.py "$root/ytsumrizer.exe" --forbid "vcruntime*.dll" --forbid "msvcp*.dll" --require "kernel32.dll"
+          if ($LASTEXITCODE -ne 0) { throw "the cli imports the dynamic CRT" }
           $mdDir = "$out/md-proof"
           New-Item -ItemType Directory -Force $mdDir | Out-Null
           Set-Content -Encoding ascii "$mdDir/fixture.md" "# Fixture", "", "Hello converter."
