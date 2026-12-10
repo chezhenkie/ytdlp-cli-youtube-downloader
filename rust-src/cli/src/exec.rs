@@ -1180,8 +1180,9 @@ fn strip_subtitles(
 
 /// One strip pass over the given subtitle files: one spawn per file
 /// through `RunRt.spawn`, the tool's PASS path reported on the stage.
-/// Returns the PASS output paths of the runs that answered Ok (the tool
-/// wrote a stripped copy), in file order.
+/// Returns the PASS output paths of the runs that answered Ok with an
+/// existing regular file at that path (P04: a PASS naming a missing
+/// file is a failed strip, never a counted text), in file order.
 fn strip_files(
     binary: &str,
     paths: &[String],
@@ -1193,8 +1194,17 @@ fn strip_files(
     for path in paths {
         match srtstripper::run_one(binary, path, mode, &mut rt.spawn) {
             Ok(out_path) => {
-                st.done(Some(&format!("srt timecode stripper - {out_path}")));
-                written.push(out_path);
+                if std::fs::metadata(&out_path)
+                    .map(|m| m.is_file())
+                    .unwrap_or(false)
+                {
+                    st.done(Some(&format!("srt timecode stripper - {out_path}")));
+                    written.push(out_path);
+                } else {
+                    st.done(Some(&format!(
+                        "srtstripper failed: PASS path is not a file: {out_path}"
+                    )));
+                }
             }
             Err(text) => st.done(Some(&text)),
         }
@@ -2507,6 +2517,8 @@ mod tests {
         let bin_path = resolve::py_path_join(&world.bin_dir, "srtstripper");
         std::fs::write(&bin_path, b"fake").unwrap();
         let expect_args = vec![sub.clone()];
+        let pass_path = resolve::py_path_join(&outdir, "video.en - alpha.txt");
+        let pass_for_spawn = pass_path.clone();
         let lines = Arc::clone(&world.lines);
         let mut s = config::defaults();
         config::set(&mut s, "srt_stripper", Value::Bool(true));
@@ -2515,10 +2527,13 @@ mod tests {
             spawn: Box::new(move |binary, args| {
                 assert_eq!(binary, bin_path);
                 assert_eq!(args, expect_args, "text takes no flag");
+                std::fs::write(&pass_for_spawn, b"stripped text\n").unwrap();
                 Ok(Spawned {
                     stdout: Box::new(std::io::Cursor::new(
-                        b"PASS: mode=default, wrote 1 lines from 3 input lines -> /out/video.en - alpha.txt\n"
-                            .to_vec(),
+                        format!(
+                            "PASS: mode=default, wrote 1 lines from 3 input lines -> {pass_for_spawn}\n"
+                        )
+                        .into_bytes(),
                     )),
                     stderr: Box::new(std::io::Cursor::new(Vec::new())),
                     child: Box::new(ScriptedHandle { polls: Vec::new().into() }),
@@ -2539,7 +2554,7 @@ mod tests {
         });
         let printed = lines.lock().unwrap().join("\n");
         assert!(
-            printed.contains("srt timecode stripper - /out/video.en - alpha.txt"),
+            printed.contains(&format!("srt timecode stripper - {pass_path}")),
             "the verdict names the stage and the file: {printed}"
         );
     }
@@ -2803,10 +2818,10 @@ mod tests {
                     .unwrap()
                     .push((binary.to_string(), args.to_vec()));
                 let (stdout, rc) = if binary.ends_with("srtstripper") {
+                    let out = format!("{arg_sub} - text.txt");
+                    std::fs::write(&out, b"stripped text\n").unwrap();
                     (
-                        format!(
-                            "PASS: mode=default, wrote 2 lines from 4 input lines -> {arg_sub} - text.txt\n"
-                        ),
+                        format!("PASS: mode=default, wrote 2 lines from 4 input lines -> {out}\n"),
                         0,
                     )
                 } else {
@@ -2868,6 +2883,81 @@ mod tests {
         assert!(
             !std::path::Path::new(&resolve::py_path_join(&outdir, "video.description")).exists()
         );
+    }
+
+    /// P04: a stripper PASS naming a file it never wrote is a failed
+    /// strip - the summary takes the no-text path, not "text ready".
+    #[test]
+    fn a_pass_naming_a_missing_file_takes_the_no_text_path() {
+        let mut world = InstallWorld::new("summary-pass-missing", "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "srtstripper"), b"x").unwrap();
+        world.probe_answers.push_back(("2026.08.19".to_string(), 0));
+        let lines = Arc::clone(&world.lines);
+        let sub = resolve::py_path_join(&outdir, "video.en.srt");
+        let arg_sub = sub.clone();
+        let outdir2 = outdir.clone();
+        let mut rt = RunRt {
+            spawn: Box::new(move |binary: &str, args: &[String]| {
+                let (stdout, rc) = if binary.ends_with("srtstripper") {
+                    // PASS for a file that is never written
+                    (
+                        format!(
+                            "PASS: mode=default, wrote 2 lines from 4 input lines -> {arg_sub} - text.txt\n"
+                        ),
+                        0,
+                    )
+                } else {
+                    if args.iter().any(|a| a == "--write-description") {
+                        std::fs::write(
+                            resolve::py_path_join(&outdir2, "video.description"),
+                            "links and context\n",
+                        )
+                        .unwrap();
+                    }
+                    std::fs::write(&arg_sub, b"1\n").unwrap();
+                    (String::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        world.reader = ScriptedReader::new(vec![ScriptItem::Line("no".to_string())]);
+        let sink = world.sink();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_summary(&s, "https://x/y", &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 1);
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("srtstripper failed: PASS path is not a file"),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("summary - no text, audio download skipped"),
+            "{printed}"
+        );
+        assert!(!printed.contains("summary - text ready"), "{printed}");
     }
 
     /// FR-22: a summary that leaves no text asks before downloading audio

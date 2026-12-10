@@ -113,7 +113,9 @@ const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 /// One srtstripper run over one file through the spawn seam. Ok carries
 /// the output path from the tool's PASS line; a zero exit without a PASS
 /// line is an error, because the run produced no proof of a written file.
-/// Err carries "srtstripper failed (rc=N): <first output line>".
+/// Err carries "srtstripper failed (rc=N): <first output line>". The
+/// caller counts the path only when it names an existing regular file
+/// (`strip_files`, P04); this seam only parses the verdict.
 pub fn run_one(
     binary: &str,
     input: &str,
