@@ -1673,11 +1673,31 @@ pub fn do_mdconvert_list(inputs: &[String], ctx: &mut DownloadCtx, rt: &mut RunR
             continue;
         }
         let html = mdconvert::html_path(input);
-        let _ = std::fs::remove_file(&html);
-        let _ = mdconvert::run_one(&converter, input, &mut rt.spawn);
-        if std::fs::metadata(&html)
-            .map(|m| m.is_file())
+        // Only a regular stale html is deleted before the spawn: a
+        // directory or symlink at that path is the user's, and the
+        // post-run check below answers for it.
+        if std::fs::symlink_metadata(&html)
+            .map(|m| m.file_type().is_file())
             .unwrap_or(false)
+        {
+            let _ = std::fs::remove_file(&html);
+        }
+        let mut start_failed = false;
+        if let Err(e) = mdconvert::run_one(&converter, input, &mut rt.spawn) {
+            if let Some(detail) = e.strip_prefix("mdconvert failed: could not start: ") {
+                start_failed = true;
+                print_out(
+                    &ctx.sink,
+                    &format!("mdconvert - could not start converter: {detail}"),
+                );
+            } else {
+                print_out(&ctx.sink, &e);
+            }
+        }
+        if !start_failed
+            && std::fs::metadata(&html)
+                .map(|m| m.is_file())
+                .unwrap_or(false)
         {
             print_out(
                 &ctx.sink,
@@ -2160,10 +2180,7 @@ mod tests {
         std::fs::write(dir.join("video.description"), b"fresh description").unwrap();
         let renamed = rename_fresh_descriptions(&dir_text, &before);
         assert!(renamed.is_empty());
-        assert_eq!(
-            std::fs::read(dir.join("video.txt")).unwrap(),
-            b"user text"
-        );
+        assert_eq!(std::fs::read(dir.join("video.txt")).unwrap(), b"user text");
         assert_eq!(
             std::fs::read(dir.join("video.description")).unwrap(),
             b"fresh description"
@@ -3790,6 +3807,83 @@ mod tests {
         );
         assert!(!printed.contains("converted -"), "{printed}");
         assert_eq!(calls.lock().unwrap().len(), 1);
+    }
+
+    /// P24: a directory named `<stem>.html` is never deleted before the
+    /// spawn; the run answers the no-html failure line and the
+    /// directory survives untouched.
+    #[test]
+    fn mdconvert_leaves_a_directory_named_html_untouched() {
+        let mut world = InstallWorld::new("mdconvert-dirhtml", "linux");
+        install_converter(&world);
+        let work = resolve::py_path_join(&world.dir, "work");
+        std::fs::create_dir_all(&work).unwrap();
+        let input = resolve::py_path_join(&work, "dir.md");
+        std::fs::write(&input, b"# Title\n").unwrap();
+        let html = resolve::py_path_join(&work, "dir.html");
+        std::fs::create_dir(&html).unwrap();
+        let lines = Arc::clone(&world.lines);
+        let (mut rt, _calls) = mdconvert_rt(0, |_binary: &str, _args: &[String]| {});
+        let sink = world.sink();
+        let inputs = vec![input.clone()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_mdconvert_list(&inputs, &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 1);
+        assert!(
+            std::path::Path::new(&html).is_dir(),
+            "the directory survives"
+        );
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains(&format!("mdconvert - no html produced for {input}")),
+            "{printed}"
+        );
+        assert!(!printed.contains("converted -"), "{printed}");
+    }
+
+    /// P24: a converter that cannot start is named on the run's line,
+    /// not only by the no-html verdict.
+    #[test]
+    fn mdconvert_reports_a_converter_that_cannot_start() {
+        let mut world = InstallWorld::new("mdconvert-nostart", "linux");
+        install_converter(&world);
+        let work = resolve::py_path_join(&world.dir, "work");
+        std::fs::create_dir_all(&work).unwrap();
+        let input = resolve::py_path_join(&work, "nostart.md");
+        std::fs::write(&input, b"# Title\n").unwrap();
+        let lines = Arc::clone(&world.lines);
+        let mut rt = RunRt {
+            spawn: Box::new(
+                |_binary: &str, _args: &[String]| -> std::io::Result<Spawned> {
+                    Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no exe"))
+                },
+            ),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(|| {}),
+            interrupt_scope: None,
+        };
+        let sink = world.sink();
+        let inputs = vec![input.clone()];
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_mdconvert_list(&inputs, &mut ctx, &mut rt)
+        });
+        assert_eq!(rc, 1);
+        let printed = lines.lock().unwrap().join("\n");
+        assert!(
+            printed.contains("mdconvert - could not start converter: no exe"),
+            "{printed}"
+        );
+        assert!(
+            printed.contains(&format!("mdconvert - no html produced for {input}")),
+            "{printed}"
+        );
     }
 
     /// A2: a missing file and a wrong extension are refused per input
