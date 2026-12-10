@@ -1260,12 +1260,13 @@ pub fn mtime_from_meta(meta: &std::fs::Metadata) -> Option<f64> {
     }
 }
 
-/// Remove a timed-out probe's whole tree: `child.kill()` would take only
+/// Remove a timed-out child's whole tree: `child.kill()` would take only
 /// the direct child (the PyInstaller bootloader) and could orphan its
 /// python grandchild holding the exe lock; taskkill /F /T on windows,
-/// killpg on posix (the probe gets its own process group at spawn
-/// below), then reap.
-fn kill_probe_tree(child: &mut std::process::Child) {
+/// killpg on posix (the child gets its own process group at spawn),
+/// then reap. Shared with the updater gate's bounded runner (P12),
+/// which spawns its child the same way.
+pub fn kill_probe_tree(child: &mut std::process::Child) {
     #[cfg(windows)]
     {
         use std::process::Stdio;

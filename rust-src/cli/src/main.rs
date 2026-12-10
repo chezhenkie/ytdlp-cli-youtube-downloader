@@ -481,6 +481,51 @@ enum UpdMode {
     All,
 }
 
+/// The updater gate deadline (P12): the staged image's `--selftest`
+/// and the `-U` call each get 60 s; a hung image answers failure
+/// (never success) with its tree killed, never an unbounded wait.
+const GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// One bounded child run for the updater gates: spawn with discarded
+/// output (the old `.status()` shape), poll to the deadline, and on
+/// expiry or a poll error kill the whole tree and answer -1, exactly
+/// like a spawn failure. Exit 0 within the deadline stays the gate's
+/// meaning; the exit code otherwise passes through like `.status()`.
+fn status_bounded(binary: &str, args: &[String], timeout: std::time::Duration) -> i64 {
+    let mut cmd = std::process::Command::new(binary);
+    cmd.args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // own process group, so the expiry kill takes the child's
+        // whole tree and never signals this process's group
+        cmd.process_group(0);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(_) => return -1,
+    };
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return exec::exit_code(&status),
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    resolve::kill_probe_tree(&mut child);
+                    return -1;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(_) => {
+                resolve::kill_probe_tree(&mut child);
+                return -1;
+            }
+        }
+    }
+}
+
 fn updater_run(
     s: &mut Obj,
     mode: UpdMode,
@@ -500,24 +545,9 @@ fn updater_run(
     } = world;
     let mut http = UreqHttp::new();
     let mut probe = probe_closure(&cache);
-    let mut selftest = |binary: &str| match std::process::Command::new(binary)
-        .arg("--selftest")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-    {
-        Ok(status) => exec::exit_code(&status),
-        Err(_) => -1,
-    };
-    let mut call = |binary: &str, args: &[String]| match std::process::Command::new(binary)
-        .args(args)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-    {
-        Ok(status) => exec::exit_code(&status),
-        Err(_) => -1,
-    };
+    let mut selftest =
+        |binary: &str| status_bounded(binary, &["--selftest".to_string()], GATE_TIMEOUT);
+    let mut call = |binary: &str, args: &[String]| status_bounded(binary, args, GATE_TIMEOUT);
     let mut now = || {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -770,4 +800,92 @@ fn print_stdout(text: &str) -> Result<(), String> {
     out.write(text);
     out.flush();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch_dir(tag: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("ytsumrizer-gate-test-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    fn shim(dir: &std::path::Path, name: &str, script: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    /// P12: a staged binary sleeping past a shortened deadline is
+    /// killed with its tree and answers failure (-1), promptly.
+    #[cfg(unix)]
+    #[test]
+    fn a_sleeping_gate_binary_is_killed_and_answers_failure() {
+        let dir = scratch_dir("sleep");
+        let pidfile = dir.join("gate.pid");
+        let script = format!(
+            "#!/bin/sh\necho $$ > \"{}\"\nsleep 30\n",
+            pidfile.to_string_lossy()
+        );
+        let binary = shim(&dir, "sleeper", &script);
+        let started = std::time::Instant::now();
+        let rc = status_bounded(
+            &binary,
+            &["--selftest".to_string()],
+            std::time::Duration::from_millis(100),
+        );
+        assert_eq!(rc, -1, "a timeout never answers success");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the deadline, not the sleeper, ended the wait"
+        );
+        let pid_text = std::fs::read_to_string(&pidfile).expect("the shim wrote its pid");
+        let pid: i32 = pid_text.trim().parse().expect("pid");
+        let mut dead = false;
+        for _ in 0..40 {
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                dead = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(dead, "gate child {pid} survived the deadline kill");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P12: a binary exiting inside the deadline passes its code
+    /// through like the old `.status()` gate did.
+    #[cfg(unix)]
+    #[test]
+    fn a_finished_gate_binary_passes_its_exit_code_through() {
+        let dir = scratch_dir("finish");
+        let ok = shim(&dir, "okgate", "#!/bin/sh\nexit 0\n");
+        let bad = shim(&dir, "badgate", "#!/bin/sh\nexit 3\n");
+        let timeout = std::time::Duration::from_secs(10);
+        assert_eq!(status_bounded(&ok, &["--selftest".to_string()], timeout), 0);
+        assert_eq!(
+            status_bounded(&bad, &["--selftest".to_string()], timeout),
+            3
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_gate_binary_answers_failure() {
+        assert_eq!(
+            status_bounded(
+                "ytsumrizer-no-such-gate-binary",
+                &["--selftest".to_string()],
+                std::time::Duration::from_secs(5),
+            ),
+            -1
+        );
+    }
 }
