@@ -13,7 +13,7 @@ name: bundles
 #   linux tar.gz     cli + yt-dlp onedir tree + ffmpeg + srtstripper + converter (x64)
 #   linux arm64 tar  the same tree for aarch64, with the arm64 converter
 #   linux musl tar   cli + srtstripper + converter (static); apk provides yt-dlp and ffmpeg (x64)
-#   linux arm64 musl the same cli-only shape for aarch64, with the arm64 converter
+#   linux arm64 musl the same shape for aarch64, with the static arm64 converter
 #   macos pkg        cli + yt-dlp onedir tree + ffmpeg + srtstripper + converter (arm64)
 # Nine release files with RELEASE-NOTES.md. No bare cli image is published on
 # any platform. Windows arm64 ships no setup.exe: the x64 installer is the
@@ -628,7 +628,7 @@ jobs:
       - name: build the musl release binary
         working-directory: rust-src
         run: cargo build --release -p ytsumrizer --target x86_64-unknown-linux-musl
-      - name: assemble the bundle (no yt-dlp, no ffmpeg - apk provides the runtime; the first-party srtstripper rides along)
+      - name: assemble the bundle (no yt-dlp, no ffmpeg - apk provides the runtime; the first-party srtstripper and the static converter ride along)
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
@@ -654,7 +654,7 @@ jobs:
           sha256sum ytsumrizer-v$ver-linux-musl.tar.gz > SHA256SUMS
           cat SHA256SUMS
           ls -l ytsumrizer-v$ver-linux-musl.tar.gz
-      - name: run proof - static link, packaged selftest, cli-only payload
+      - name: run proof - static link, packaged selftest, no yt-dlp payload
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
@@ -708,7 +708,7 @@ jobs:
       - name: build the musl release binary
         working-directory: rust-src
         run: cargo build --release -p ytsumrizer --target aarch64-unknown-linux-musl
-      - name: assemble the bundle (no yt-dlp, no ffmpeg - apk provides the runtime; the first-party srtstripper rides along)
+      - name: assemble the bundle (no yt-dlp, no ffmpeg - apk provides the runtime; the first-party srtstripper and the static converter ride along)
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)
@@ -734,7 +734,7 @@ jobs:
           sha256sum ytsumrizer-v$ver-linux-arm64-musl.tar.gz > SHA256SUMS
           cat SHA256SUMS
           ls -l ytsumrizer-v$ver-linux-arm64-musl.tar.gz
-      - name: run proof - static link, packaged selftest, cli-only payload
+      - name: run proof - static link, packaged selftest, no yt-dlp payload
         run: |
           set -euo pipefail
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust-src/Cargo.toml | head -n1)

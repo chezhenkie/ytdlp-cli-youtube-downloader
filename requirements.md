@@ -15,8 +15,8 @@ What a machine needs to run a release bundle. Installation steps are in `README.
 
 ## Runtime
 
-- The Windows, Linux glibc and macOS bundles carry the cli, yt-dlp with its Python runtime in `bin/_internal`, ffmpeg and the srt stripper. No Python, ffmpeg, Node.js or Visual C++ redistributable has to be installed; both Windows binaries are statically linked.
-- The musl bundles carry the cli and the srt stripper only. `apk add yt-dlp` installs yt-dlp, ffmpeg and the JS runtime they rely on.
+- The Windows, Linux glibc and macOS bundles carry the cli, yt-dlp with its Python runtime in `bin/_internal`, ffmpeg, the srt stripper and the platform converter in `resources/`. No Python, ffmpeg, Node.js or Visual C++ redistributable has to be installed; both Windows binaries are statically linked.
+- The musl bundles carry the cli, the srt stripper and the static converter. No yt-dlp or ffmpeg is bundled; `apk add yt-dlp` installs yt-dlp, ffmpeg and the JS runtime they rely on.
 - Node.js is optional. When `node` is on PATH, the cli passes `--js-runtimes node` to yt-dlp.
 
 ## Disk

@@ -8,8 +8,9 @@
 #   --uninstall   remove the tree and the ytsumrizer link
 #
 # On musl systems (Alpine) the musl bundle is installed automatically: the
-# cli only - yt-dlp and ffmpeg come from the system (apk add yt-dlp; the
-# Alpine package pulls ffmpeg and the JS runtime with it).
+# cli, the srtstripper and the static converter - yt-dlp and ffmpeg come
+# from the system (apk add yt-dlp; the Alpine package pulls ffmpeg and the
+# JS runtime with it).
 #
 # It downloads the bundle from the GitHub release, verifies its sha256 against
 # the Checksums block of that release's RELEASE-NOTES.md, unpacks it to
@@ -31,8 +32,9 @@ usage: install.sh [--version vX.Y.Z] [--uninstall]
   --version V  install release V instead of the latest one
   --uninstall  remove ~/.local/share/ytsumrizer and the ~/.local/bin/ytsumrizer link
 
-On musl (Alpine) the cli-only musl bundle is installed and yt-dlp comes from
-apk. The glibc bundle carries yt-dlp, ffmpeg and the srtstripper.
+On musl (Alpine) the musl bundle (cli, srtstripper and static converter)
+is installed and yt-dlp comes from apk. The glibc bundle carries yt-dlp,
+ffmpeg, the srtstripper and the platform converter.
 EOF
 }
 
@@ -42,7 +44,7 @@ while [ $# -gt 0 ]; do
 	case $1 in
 		--portable|--lean)
 			# one bundle per platform now; the flavour flags are gone
-			echo "install.sh: $1 is ignored - the bundle always includes ffmpeg" >&2
+			echo "install.sh: $1 is ignored - one bundle per platform now" >&2
 			;;
 		--version)
 			[ $# -ge 2 ] || die "--version needs a value like v2.15.0"

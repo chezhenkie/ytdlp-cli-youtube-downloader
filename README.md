@@ -6,7 +6,7 @@ A menu-driven wrapper around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Copy a 
 
 yt-dlp performs the download. This project adds the menu, the defaults, the progress display, the subtitle pass, the srt stripper and the updater. It runs the official yt-dlp build unmodified and is not affiliated with or endorsed by the yt-dlp project.
 
-The cli is a native Rust binary for Windows x64 and arm64, Linux x64 and arm64 on glibc or musl, and macOS arm64. The Windows, glibc and macOS bundles carry everything: the cli, yt-dlp with its Python runtime, ffmpeg and the srt stripper.
+The cli is a native Rust binary for Windows x64 and arm64, Linux x64 and arm64 on glibc or musl, and macOS arm64. The Windows, glibc and macOS bundles carry everything: the cli, yt-dlp with its Python runtime, ffmpeg, the srt stripper and the platform converter.
 
 ![ytsumrizer menu](resources/screenshot%20ytsumrizer.png)
 
@@ -104,7 +104,7 @@ Example request: `@ytsumrizer https://youtu.be/xxxx`
 What a machine needs to run a bundle. The full detail is in `requirements.md`; the summary is:
 
 - Supported systems: 64-bit Windows (the setup installs for the current user and needs no administrator; Windows 11 on Arm takes the arm64 zip), glibc Linux on x86_64 and aarch64, Alpine or another musl Linux with yt-dlp installed through `apk`, and macOS 15 or newer on Apple silicon (Intel Macs are not supported).
-- Runtime: the Windows, Linux glibc and macOS bundles carry the cli, yt-dlp with its Python runtime, ffmpeg and the srt stripper, so no Python, ffmpeg, Node.js or Visual C++ redistributable has to be installed and both Windows binaries are statically linked. The musl bundles carry the cli and the srt stripper only; `apk add yt-dlp` provides the rest. Node.js is optional: when `node` is on PATH the cli passes `--js-runtimes node` to yt-dlp.
+- Runtime: the Windows, Linux glibc and macOS bundles carry the cli, yt-dlp with its Python runtime, ffmpeg, the srt stripper and the platform converter, so no Python, ffmpeg, Node.js or Visual C++ redistributable has to be installed and both Windows binaries are statically linked. The musl bundles carry the cli, the srt stripper and the static converter; `apk add yt-dlp` provides yt-dlp and ffmpeg. Node.js is optional: when `node` is on PATH the cli passes `--js-runtimes node` to yt-dlp.
 - Disk and network: the program folder must be writable (`config/settings.json` sits beside the executable and a self-update replaces it) and the output folder must have room for the downloads and the work folder. Outbound HTTPS only, to the sites yt-dlp supports and to GitHub for `install.sh`, the release check and the updater; no inbound port is opened and no service runs. Proxy settings come from `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, or from the system proxy on Windows.
 - Terminal and clipboard: the menu needs an interactive terminal and the direct keys read the system clipboard. On Linux one of `wl-paste`, `xclip` or `xsel` must be on PATH, or paste the link at the prompt instead.
 - Permissions and signing: the Windows setup needs no administrator; the macOS pkg needs an administrator account; `install.sh` needs no root but does need `curl`, `tar`, `awk` and `sha256sum` or `shasum`, and `~/.local/bin` on PATH. The Windows setup and the macOS pkg are unsigned (SmartScreen: More info, then Run anyway; macOS: Open Anyway at first launch).
@@ -177,7 +177,7 @@ The bundled yt-dlp is the official onedir build for the platform. The bundled ff
 | `README.md` | This page |
 | `install.sh` | Linux installer, served from the main branch |
 | `agent-skill/SKILL.md` | Agent skill: trigger, workflow, summary rules and hard rules |
-| `resources/` | Menu capture and process-flow image; the Windows bundles also carry `resources/foton-md-html-converter-x64.exe` there |
+| `resources/` | Menu capture and process-flow image; every bundle also carries its platform converter there (on Windows x86_64, `foton-md-html-converter-x64.exe`) |
 | `requirements.md` | What a machine needs to run a release bundle |
 | `specsheet/` | Binding specification, starting at `00-overview.md` |
 | `rust-src/` | Rust workspace, the cli and its tests |
