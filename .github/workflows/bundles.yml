@@ -222,7 +222,8 @@ jobs:
           $mdDir = "$PWD/md-proof"
           New-Item -ItemType Directory -Force $mdDir | Out-Null
           Set-Content -Encoding ascii "$mdDir/fixture.md" "# Fixture", "", "Hello converter."
-          & "$tdir/resources/foton-md-html-converter-x64.exe" --target "$mdDir/fixture.md"
+          # GUI-subsystem exe: & returns at once, so wait for the conversion
+          Start-Process -FilePath "$tdir/resources/foton-md-html-converter-x64.exe" -ArgumentList @("--target", "`"$mdDir/fixture.md`"") -Wait
           if (-not (Test-Path "$mdDir/fixture.html")) { throw "installed converter produced no html" }
           Write-Host "installed converter converts the fixture"
           Remove-Item -Recurse -Force $mdDir
@@ -276,7 +277,8 @@ jobs:
           $mdDir = "$out/md-proof"
           New-Item -ItemType Directory -Force $mdDir | Out-Null
           Set-Content -Encoding ascii "$mdDir/fixture.md" "# Fixture", "", "Hello converter."
-          & "$root/resources/foton-md-html-converter-x64.exe" --target "$mdDir/fixture.md"
+          # GUI-subsystem exe: & returns at once, so wait for the conversion
+          Start-Process -FilePath "$root/resources/foton-md-html-converter-x64.exe" -ArgumentList @("--target", "`"$mdDir/fixture.md`"") -Wait
           if (-not (Test-Path "$mdDir/fixture.html")) { throw "bundled converter produced no html" }
           Write-Host "bundled converter converts the fixture"
           Write-Host "windows bundle proof passed: _internal files $n, yt-dlp $v, ffmpeg $($ff[0]), srtstripper smoke"
@@ -386,7 +388,8 @@ jobs:
           $mdDir = "$out/md-proof"
           New-Item -ItemType Directory -Force $mdDir | Out-Null
           Set-Content -Encoding ascii "$mdDir/fixture.md" "# Fixture", "", "Hello converter."
-          & "$root/resources/foton-md-html-converter-x64.exe" --target "$mdDir/fixture.md"
+          # GUI-subsystem exe: & returns at once, so wait for the conversion
+          Start-Process -FilePath "$root/resources/foton-md-html-converter-x64.exe" -ArgumentList @("--target", "`"$mdDir/fixture.md`"") -Wait
           if (-not (Test-Path "$mdDir/fixture.html")) { throw "bundled converter produced no html under emulation" }
           Write-Host "bundled converter converts the fixture under emulation"
           $report = & "$root/ytsumrizer.exe" --selftest
