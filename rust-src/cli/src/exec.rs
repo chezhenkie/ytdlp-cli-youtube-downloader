@@ -808,6 +808,29 @@ enum FallbackEnd {
     },
 }
 
+/// Whether an error line classifies as rate-limited (429), through
+/// the same classifier the subtitle verdict prints (P28).
+fn rate_limited(err: &str) -> bool {
+    sub_fail_reason(Some(err)).is_some_and(|reason| reason.contains("429"))
+}
+
+/// The pause between fallback tries after a 429 (P28): 1 s in 10 ms
+/// slices (the run's poll tick), polling escape and Ctrl+C every
+/// slice so a stop stays instant. None when the pause completes.
+fn pause_rate_limited(rt: &mut RunRt) -> Option<StopKind> {
+    let mut watch = (rt.watch)();
+    for _ in 0..100 {
+        if watch.escape_hit() {
+            return Some(StopKind::Escape);
+        }
+        if (rt.interrupted)() {
+            return Some(StopKind::Interrupt);
+        }
+        (rt.sleep_frame)();
+    }
+    None
+}
+
 /// FR-9 fallback walk (v2.9.2): a pass that wrote nothing is retried track
 /// by track from the video's own offer until a subtitle file lands. Runs
 /// automatically, prints one notice line per track, never asks anything.
@@ -844,10 +867,18 @@ fn retry_offered_tracks(
         OfferProbe::Offer(offer) => offer,
     };
     let requested = requested_codes(langs_text);
-    for code in fallback_candidates(&offer, &requested)
+    for (index, code) in fallback_candidates(&offer, &requested)
         .into_iter()
         .take(SUB_FALLBACK_TRIES)
+        .enumerate()
     {
+        // a 429 from the previous try waits 1 s before the next spawn
+        // (P28); a stop inside the pause ends the walk with no spawn
+        if index > 0 && rate_limited(&err) {
+            if let Some(kind) = pause_rate_limited(rt) {
+                return FallbackEnd::Stopped(kind);
+            }
+        }
         let line = match offer.lang.as_deref() {
             Some(lang) if primary_subtag(&code).as_deref() == Some(lang) => {
                 format!("{label}subtitle fallback - video language {code}")
@@ -2550,6 +2581,67 @@ mod tests {
         );
     }
 
+    /// A runtime recording its poll ticks, for the P28 pause slices.
+    fn pause_rt(
+        hits: Vec<bool>,
+        interrupt_on_call: Option<usize>,
+        sleeps: Arc<Mutex<i64>>,
+    ) -> RunRt {
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        RunRt {
+            spawn: Box::new(|_binary, _opts| {
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(Vec::new())),
+                    stderr: Box::new(std::io::Cursor::new(Vec::new())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(0)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(move || {
+                Box::new(ScriptedWatch {
+                    hits: hits.clone().into(),
+                }) as Box<dyn EscapeWatch>
+            }),
+            kill: Box::new(|_child| {}),
+            interrupted: Box::new(move || {
+                let n = calls.get();
+                calls.set(n + 1);
+                interrupt_on_call.is_some_and(|k| n >= k)
+            }),
+            sleep_frame: Box::new(move || {
+                *sleeps.lock().unwrap() += 1;
+            }),
+            interrupt_scope: None,
+        }
+    }
+
+    /// P28: the pause runs its 100 poll ticks undisturbed, and a stop
+    /// (escape or Ctrl+C) ends it before the next tick.
+    #[test]
+    fn rate_limit_pause_polls_escape_and_interrupt() {
+        let sleeps = Arc::new(Mutex::new(0));
+        let mut rt = pause_rt(vec![], None, sleeps.clone());
+        assert!(pause_rate_limited(&mut rt).is_none());
+        assert_eq!(*sleeps.lock().unwrap(), 100);
+
+        let sleeps = Arc::new(Mutex::new(0));
+        let mut rt = pause_rt(vec![true], None, sleeps.clone());
+        assert!(matches!(
+            pause_rate_limited(&mut rt),
+            Some(StopKind::Escape)
+        ));
+        assert_eq!(*sleeps.lock().unwrap(), 0);
+
+        let sleeps = Arc::new(Mutex::new(0));
+        let mut rt = pause_rt(vec![], Some(2), sleeps.clone());
+        assert!(matches!(
+            pause_rate_limited(&mut rt),
+            Some(StopKind::Interrupt)
+        ));
+        assert_eq!(*sleeps.lock().unwrap(), 2);
+    }
+
     /// P03: one 5 MiB single line is kept to the pump cap, and the
     /// following normal line still parses.
     #[test]
@@ -3013,6 +3105,104 @@ mod tests {
             "{printed}"
         );
         assert!(printed.contains("subtitles - es"), "{printed}");
+    }
+
+    /// P28 walk: the requested track and the first fallback (de) fail
+    /// with `err_line`; the second fallback (es) writes its file.
+    /// Returns (rc, spawn calls, poll ticks slept).
+    fn fallback_walk_run(name: &str, err_line: &str) -> (i32, Vec<(String, Vec<String>)>, i64) {
+        let mut world = InstallWorld::new(name, "linux");
+        let outdir = resolve::py_path_join(&world.dir, resolve::DOWNLOADS_DIR_NAME);
+        std::fs::create_dir_all(&outdir).unwrap();
+        let host = resolve::host_platform();
+        let yt = resolve::platform_bin_name(&host);
+        std::fs::write(resolve::py_path_join(&world.bin_dir, yt), b"x").unwrap();
+        std::fs::write(resolve::py_path_join(&world.bin_dir, "ffmpeg"), b"x").unwrap();
+        let sub_path = resolve::py_path_join(&outdir, "video.es.srt");
+        let calls: SpawnCalls = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        let written = sub_path.clone();
+        let err_text = err_line.to_string();
+        let sleeps: Arc<Mutex<i64>> = Arc::new(Mutex::new(0));
+        let ticks = sleeps.clone();
+        let mut rt = RunRt {
+            spawn: Box::new(move |binary: &str, args: &[String]| {
+                seen.lock()
+                    .unwrap()
+                    .push((binary.to_string(), args.to_vec()));
+                let has = |needle: &str| args.iter().any(|a| a == needle);
+                let (stdout, stderr, rc) = if has("--print") {
+                    ("en\nde, es\nNA\n".to_string(), String::new(), 0)
+                } else if args.iter().any(|a| a.contains("es(?:-[A-Z]{2})")) {
+                    std::fs::write(&written, b"1\n").unwrap();
+                    (
+                        format!("Writing video subtitles to: {written}\n"),
+                        String::new(),
+                        0,
+                    )
+                } else if has("--write-subs") {
+                    (String::new(), err_text.clone(), 1)
+                } else {
+                    (String::new(), String::new(), 0)
+                };
+                Ok(Spawned {
+                    stdout: Box::new(std::io::Cursor::new(stdout.into_bytes())),
+                    stderr: Box::new(std::io::Cursor::new(stderr.into_bytes())),
+                    child: Box::new(ScriptedHandle {
+                        polls: vec![Some(rc)].into(),
+                    }),
+                })
+            }),
+            watch: Box::new(|| {
+                Box::new(ScriptedWatch {
+                    hits: Vec::new().into(),
+                })
+            }),
+            kill: Box::new(|_| {}),
+            interrupted: Box::new(|| false),
+            sleep_frame: Box::new(move || {
+                *ticks.lock().unwrap() += 1;
+            }),
+            interrupt_scope: None,
+        };
+        let s = config::defaults();
+        let sink = world.sink();
+        let rc = with_ctx!(&mut world, sink, |ctx| {
+            do_download(&s, "https://x/y", &mut ctx, &mut rt)
+        });
+        let calls = calls.lock().unwrap().clone();
+        let slept = *sleeps.lock().unwrap();
+        drop(world);
+        (rc, calls, slept)
+    }
+
+    /// P28: a 429 from the first fallback try records one 100-tick
+    /// pause before the second spawn.
+    #[test]
+    fn a_rate_limited_fallback_try_pauses_before_the_next_spawn() {
+        let (rc, calls, slept) = fallback_walk_run(
+            "sub-pause-429",
+            "ERROR: Unable to download video subtitles for 'en': \
+             HTTP Error 429: Too Many Requests\n",
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(calls.len(), 5, "en, probe, de, es, media: {calls:?}");
+        assert!(calls[2].1.iter().any(|a| a.contains("de(?:")));
+        assert!(calls[3].1.iter().any(|a| a.contains("es(?:")));
+        assert_eq!(slept, 100, "one pause of 100 poll ticks");
+    }
+
+    /// P28: a non-429 failure retries immediately, with no pause.
+    #[test]
+    fn a_non_rate_limited_fallback_try_retries_immediately() {
+        let (rc, calls, slept) = fallback_walk_run(
+            "sub-pause-other",
+            "ERROR: Unable to download video subtitles for 'en': Connection refused\n",
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(calls.len(), 5, "en, probe, de, es, media: {calls:?}");
+        assert!(calls[3].1.iter().any(|a| a.contains("es(?:")));
+        assert_eq!(slept, 0, "no pause after a non-429 failure");
     }
 
     #[test]
