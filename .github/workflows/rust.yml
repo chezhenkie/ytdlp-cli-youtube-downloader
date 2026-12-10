@@ -24,8 +24,8 @@ jobs:
       run:
         working-directory: rust-src
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.98.0
           components: rustfmt, clippy
@@ -44,7 +44,7 @@ jobs:
           sudo apt-get install -y musl-tools
           rustup target add --toolchain 1.98.0 x86_64-unknown-linux-musl
           cargo check --workspace --target x86_64-unknown-linux-musl
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: runner.os == 'Linux'
         with:
           python-version: '3.14'
@@ -63,8 +63,8 @@ jobs:
       run:
         working-directory: rust-src
     steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-audit
       - name: cargo audit
@@ -78,11 +78,11 @@ jobs:
       run:
         working-directory: rust-src
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.98.0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.14.4'
       - name: release build, crt-static from repo .cargo/config.toml
@@ -116,7 +116,7 @@ jobs:
           $dump = python tools/pe_imports.py target/nocrt/release/ytsumrizer.exe
           $dump
           if (-not ($dump -match "vcruntime")) { throw "red self-test failed: no vcruntime import in the dynamic-CRT build" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ytsumrizer-windows-x86_64-msvc
           path: rust-src/target/release/ytsumrizer.exe
@@ -130,8 +130,8 @@ jobs:
       run:
         working-directory: rust-src
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.98.0
           targets: x86_64-unknown-linux-musl
@@ -147,12 +147,12 @@ jobs:
         run: |
           ls -l target/release/ytsumrizer target/x86_64-unknown-linux-musl/release/ytsumrizer
           file target/release/ytsumrizer target/x86_64-unknown-linux-musl/release/ytsumrizer
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ytsumrizer-linux-x86_64-gnu
           path: rust-src/target/release/ytsumrizer
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ytsumrizer-linux-x86_64-musl
           path: rust-src/target/x86_64-unknown-linux-musl/release/ytsumrizer
