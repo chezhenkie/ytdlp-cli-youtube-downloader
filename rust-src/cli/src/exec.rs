@@ -294,7 +294,12 @@ fn description_files(folder: &str) -> Vec<(String, f64)> {
         if !meta.is_file() {
             continue;
         }
-        if path.extension().and_then(|x| x.to_str()) != Some("description") {
+        // another tool's uppercase .DESCRIPTION renames like yt-dlp's (P34)
+        let is_description = path
+            .extension()
+            .and_then(|x| x.to_str())
+            .is_some_and(|x| x.eq_ignore_ascii_case("description"));
+        if !is_description {
             continue;
         }
         let Some(mtime) = resolve::mtime_from_meta(&meta) else {
@@ -1969,18 +1974,37 @@ fn convertok_name_matches(name: &str, title: &str) -> bool {
     let Some(rest) = name.strip_prefix(title) else {
         return false;
     };
-    if rest == ".txt" || rest == ".description" {
+    // extensions match case-insensitively (P34): another tool's
+    // .DESCRIPTION or .EN.SRT is the same delete set as lowercase
+    if rest.eq_ignore_ascii_case(".txt") || rest.eq_ignore_ascii_case(".description") {
         return true;
     }
     let Some(inner) = rest.strip_prefix('.') else {
         return false;
     };
-    if let Some(lang) = inner.strip_suffix(" - alpha.txt") {
+    let alpha_suffix = " - alpha.txt";
+    let lang = inner.strip_suffix(alpha_suffix).or_else(|| {
+        inner.len().checked_sub(alpha_suffix.len()).and_then(|cut| {
+            if inner
+                .get(cut..)
+                .is_some_and(|tail| tail.eq_ignore_ascii_case(alpha_suffix))
+            {
+                inner.get(..cut)
+            } else {
+                None
+            }
+        })
+    });
+    if let Some(lang) = lang {
         return !lang.is_empty() && !lang.contains('.');
     }
     match inner.rsplit_once('.') {
         Some((lang, ext)) => {
-            !lang.is_empty() && !lang.contains('.') && matches!(ext, "srt" | "vtt" | "ass" | "ssa")
+            !lang.is_empty()
+                && !lang.contains('.')
+                && ["srt", "vtt", "ass", "ssa"]
+                    .iter()
+                    .any(|e| ext.eq_ignore_ascii_case(e))
         }
         None => false,
     }
@@ -2398,6 +2422,20 @@ mod tests {
             std::fs::read(dir.join("video.description")).unwrap(),
             b"fresh description"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P34: an uppercase .DESCRIPTION from another tool renames like
+    /// yt-dlp's lowercase output.
+    #[test]
+    fn rename_descriptions_takes_an_uppercase_extension() {
+        let dir = scratch("desc-upper");
+        let dir_text = dir.to_string_lossy().into_owned();
+        std::fs::write(dir.join("notes.DESCRIPTION"), b"fresh").unwrap();
+        let renamed = rename_descriptions(&dir_text);
+        assert_eq!(renamed, 1);
+        assert_eq!(std::fs::read(dir.join("notes.txt")).unwrap(), b"fresh");
+        assert!(!dir.join("notes.DESCRIPTION").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -5061,6 +5099,24 @@ mod tests {
             printed.contains("convertok - nothing to delete for  - alpha.txt"),
             "{printed}"
         );
+    }
+
+    /// P34: the delete set ignores extension case, so another tool's
+    /// uppercase subtitle and description files match like lowercase.
+    #[test]
+    fn convertok_name_matches_ignores_extension_case() {
+        assert!(convertok_name_matches("Some Video.EN.SRT", "Some Video"));
+        assert!(convertok_name_matches(
+            "Some Video.DESCRIPTION",
+            "Some Video"
+        ));
+        assert!(convertok_name_matches("Some Video.TXT", "Some Video"));
+        assert!(convertok_name_matches(
+            "Some Video.en - alpha.TXT",
+            "Some Video"
+        ));
+        assert!(!convertok_name_matches("Some Video.MP4", "Some Video"));
+        assert!(!convertok_name_matches("Some Video 2.EN.SRT", "Some Video"));
     }
 
     /// A3: the enumerated delete set goes, a media file and a
