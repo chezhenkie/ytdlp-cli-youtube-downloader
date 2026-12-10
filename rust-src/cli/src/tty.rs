@@ -24,8 +24,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::term::{
-    A_GREY, DOTS, FRAME_SECS, Spinner, c, cut_to_width, dwidth, flat_frames, flat_freeze,
-    plain_cells, render_cells,
+    A_GREY, DOTS, FRAME_SECS, Spinner, c, control_safe, cut_to_width, dwidth, flat_frames,
+    flat_freeze, plain_cells, render_cells,
 };
 
 /// Locking that ignores poisoning: a panicking writer must not take the
@@ -1526,14 +1526,17 @@ impl StageLive {
     /// or the same title again) prints nothing. The name is cut to the
     /// console width so a long title cannot wrap into the progress line.
     pub fn set_title(&self, title: &str) {
+        // remote text: controls stripped before the width cut, so no
+        // escape sequence reaches the paint and widths stay honest
+        let title = control_safe(title);
         {
             let mut state = lock(&self.state);
-            if state.stop || state.title.as_deref() == Some(title) {
+            if state.stop || state.title.as_deref() == Some(title.as_str()) {
                 return;
             }
-            state.title = Some(title.to_string());
+            state.title = Some(title.clone());
         }
-        let shown = fit_title(title, terminal_size_stdout());
+        let shown = fit_title(&title, terminal_size_stdout());
         let mut out = lock(&self.sink);
         if self.use_color {
             out.write("\r\x1b[K");
@@ -2025,6 +2028,24 @@ mod tests {
         stage.live_handle().set_title("My Video");
         assert_eq!(rec.text(), "  My Video\n");
         assert_eq!(rec.flush_count(), 1);
+    }
+
+    /// P05: a remote title carrying an OSC escape and BEL/CR paints as
+    /// one plain line with no ESC byte.
+    #[test]
+    fn stage_title_strips_control_bytes_from_remote_names() {
+        let rec = RecordingOut::default();
+        let sink: SharedSink = Arc::new(Mutex::new(rec.clone()));
+        let frames = flat_frames(&lines(&["..."]), 214);
+        let freeze = flat_freeze("...", 214);
+        let stage = Stage::new("preflight", frames, 0.001, freeze, false, Arc::clone(&sink));
+        stage
+            .live_handle()
+            .set_title("Bad\x1b]52;c;evil\x07 Title\rSecond");
+        let text = rec.text();
+        assert_eq!(text, "  Bad]52;c;evil TitleSecond\n", "one line: {text:?}");
+        assert!(!text.contains('\x1b'), "no escape byte: {text:?}");
+        assert!(!text.contains('\x07'), "no BEL byte: {text:?}");
     }
 
     /// A long name is cut to the console width with an ellipsis, so the

@@ -8,7 +8,8 @@ use crate::args::{KNOWN_LANG_CODES, clean_url, playlist_max_items};
 use crate::config::{self, Obj, Value};
 use crate::resolve::ShapeKind;
 use crate::term::{
-    A_AMBER, A_AMBER_DARK, A_DARKGREY, A_GREY, A_LBLUE, c, cut_to_width, dwidth, tail_to_width,
+    A_AMBER, A_AMBER_DARK, A_DARKGREY, A_GREY, A_LBLUE, c, control_safe, cut_to_width, dwidth,
+    tail_to_width,
 };
 
 /// The menu box width (WIDTH in the python source; a pinned constant).
@@ -28,6 +29,10 @@ pub fn sel_mark(sel: bool, use_color: bool) -> String {
 /// break the box. The rows carry no side bars; the horizontal rules frame
 /// the block.
 pub fn menu_line(idx: i64, label: &str, value: &str, grey: bool, use_color: bool) -> String {
+    // settings text is user-file text: controls never reach the paint
+    // (P05), and the width math below then stays honest
+    let cleaned = control_safe(value);
+    let value = cleaned.as_str();
     let plain = format!(" {idx:>2}  {label}");
     let left = if grey {
         c(use_color, A_GREY, &plain)
@@ -405,7 +410,7 @@ pub fn header_lines(version: &str, use_color: bool) -> Vec<String> {
 pub fn hint_lines(outdir: &str, use_color: bool) -> Vec<String> {
     let div = "-".repeat((WIDTH + 2) as usize);
     let l1 = "change download location by choosing menu item: 5";
-    let l2 = format!("DL location: {outdir}");
+    let l2 = format!("DL location: {}", control_safe(outdir));
     vec![
         c(use_color, A_DARKGREY, l1),
         c(use_color, A_DARKGREY, &l2),
@@ -769,5 +774,35 @@ mod tests {
         assert_eq!(lines.len(), 3, "two grey, one rule");
         assert!(lines[0].contains("menu item: 5"));
         assert!(lines[1].starts_with("DL location: /x/Downloads"));
+    }
+
+    /// P05: a settings value carrying ESC reaches the row stripped,
+    /// and a hint outdir with controls paints clean.
+    #[test]
+    fn settings_values_paint_without_controls() {
+        let mut s = config::defaults();
+        config::set(
+            &mut s,
+            "filename_template",
+            Value::Str("%(title)s\x1b[31m\x07".to_string()),
+        );
+        let rows = menu_items(&s, "/x/Downloads", false).unwrap();
+        let row = rows.iter().find(|r| r.idx == 6).unwrap();
+        // the row paints through menu_line, which strips controls
+        let line = menu_line(6, "filename template", &row.value, true, false);
+        assert!(!strip_ansi(&line).contains('\x1b'), "painted row: {line:?}");
+        assert!(!strip_ansi(&line).contains('\x07'), "painted row: {line:?}");
+        let direct = menu_line(6, "filename template", "%(title)s\x1b[31m\x07", true, false);
+        assert!(
+            !strip_ansi(&direct).contains('\x1b'),
+            "painted row: {direct:?}"
+        );
+        let hints = hint_lines("/x/Down\x1b[31mloads", false);
+        assert!(
+            hints[1].starts_with("DL location: /x/Down[31mloads"),
+            "hint outdir stripped: {:?}",
+            hints[1]
+        );
+        assert!(!strip_ansi(&hints[1]).contains('\x1b'));
     }
 }

@@ -408,7 +408,14 @@ pub fn run_download(
         Ok(spawned) => spawned,
         // python's Popen raise would traceback; the port speaks instead
         // (recorded deviation, unreachable once the probe succeeded)
-        Err(e) => return (2, false, format!("could not start yt-dlp: {e}"), Vec::new()),
+        Err(e) => {
+            return (
+                2,
+                false,
+                format!("could not start yt-dlp: {}", ascii_safe(&e.to_string())),
+                Vec::new(),
+            );
+        }
     };
     let Spawned {
         stdout,
@@ -426,7 +433,9 @@ pub fn run_download(
             let decoded = String::from_utf8_lossy(&buf);
             let line = py_rstrip(&decoded);
             if let Some(rest) = line.strip_prefix("[download]") {
-                let body = py_split_ws(rest).join(" ");
+                // remote progress text: controls stripped before it is
+                // colored or painted (P05), unicode titles keep their text
+                let body = term::control_safe(&py_split_ws(rest).join(" "));
                 if body.starts_with("Destination:")
                     && let Some(handle) = &live
                     && let Some(title) = destination_title(&body)
@@ -1194,15 +1203,18 @@ fn strip_files(
     for path in paths {
         match srtstripper::run_one(binary, path, mode, &mut rt.spawn) {
             Ok(out_path) => {
+                // the PASS path is child output: controls stripped for
+                // the paint (P05), the real path kept for the count
+                let shown = term::control_safe(&out_path);
                 if std::fs::metadata(&out_path)
                     .map(|m| m.is_file())
                     .unwrap_or(false)
                 {
-                    st.done(Some(&format!("srt timecode stripper - {out_path}")));
+                    st.done(Some(&format!("srt timecode stripper - {shown}")));
                     written.push(out_path);
                 } else {
                     st.done(Some(&format!(
-                        "srtstripper failed: PASS path is not a file: {out_path}"
+                        "srtstripper failed: PASS path is not a file: {shown}"
                     )));
                 }
             }
@@ -2398,6 +2410,40 @@ mod tests {
         );
         assert_eq!((rc, stopped), (0, false));
         assert_eq!(codes, vec!["en".to_string()]);
+    }
+
+    /// P05: pumped progress text carrying an OSC escape paints with
+    /// the control bytes stripped and its unicode kept.
+    #[test]
+    fn pumped_progress_text_paints_without_controls() {
+        let kill_count = std::rc::Rc::new(std::cell::Cell::new(0));
+        let stage = Stage::new(
+            "downloading (escape to stop)",
+            Vec::new(),
+            0.0,
+            vec![(".".to_string(), 214)],
+            false,
+            std::sync::Arc::new(std::sync::Mutex::new(crate::tty::StdoutOut::new())),
+        );
+        let stdout = b"[download]  5.0% of 1.50MiB\x1b]52;c;evil\x07 at 2.34MiB/s ETA 00:12\n";
+        let (rc, stopped, _err, _codes) = scripted_run(
+            stdout.to_vec(),
+            Vec::new(),
+            vec![Some(0)],
+            vec![],
+            false,
+            Some(&stage),
+            false,
+            kill_count.clone(),
+        );
+        assert_eq!((rc, stopped), (0, false));
+        let live = stage.live().unwrap_or_default();
+        assert!(!live.contains('\x1b'), "no ESC in live text: {live:?}");
+        assert!(!live.contains('\x07'), "no BEL in live text: {live:?}");
+        assert!(
+            live.contains("5.0%"),
+            "the progress sample survives: {live:?}"
+        );
     }
 
     /// The title line comes from the Destination path: the extension and

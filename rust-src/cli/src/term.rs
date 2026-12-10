@@ -359,8 +359,10 @@ pub fn color_progress(body: &str) -> String {
 }
 
 /// Console-safe copy of yt-dlp output (NFR-6): nine punctuation pairs
-/// mapped to ASCII, then every remaining non-ASCII character becomes
-/// `?`, so a cp1252 console cannot crash the print.
+/// mapped to ASCII, then every remaining non-ASCII character and every
+/// control character (C0, DEL, C1 - ESC/CR/BEL included) becomes `?`,
+/// so a cp1252 console cannot crash the print and no child output can
+/// drive the terminal.
 pub fn ascii_safe(text: &str) -> String {
     let s = text
         .replace('\u{ff5c}', "|")
@@ -370,8 +372,21 @@ pub fn ascii_safe(text: &str) -> String {
         .replace('\u{2026}', "...")
         .replace('\u{00a0}', " ");
     s.chars()
-        .map(|ch| if ch.is_ascii() { ch } else { '?' })
+        .map(|ch| {
+            if ch.is_ascii() && !ch.is_control() {
+                ch
+            } else {
+                '?'
+            }
+        })
         .collect()
+}
+
+/// The unicode-preserving sibling of `ascii_safe` (P05): strips only
+/// control characters (C0, DEL, C1) and keeps every legitimate
+/// non-ASCII character and folder name as it is, at its honest width.
+pub fn control_safe(text: &str) -> String {
+    text.chars().filter(|ch| !ch.is_control()).collect()
 }
 
 /// ANSI render of one cell frame: a color code only when the color
@@ -825,6 +840,21 @@ mod tests {
         assert_eq!(ascii_safe("a\u{00a0}b"), "a b");
         assert_eq!(ascii_safe("\u{4e2d}\u{6587}"), "??");
         assert_eq!(ascii_safe("plain"), "plain");
+        // P05: ASCII controls are not console-safe either
+        assert_eq!(ascii_safe("\x1b[31m"), "?[31m");
+        assert_eq!(ascii_safe("a\tb\rc\x07"), "a?b?c?");
+        assert_eq!(ascii_safe("a\u{7f}b\u{85}c"), "a?b?c");
+    }
+
+    #[test]
+    fn control_safe_strips_only_controls() {
+        assert_eq!(control_safe("\x1b]52;c;evil\x07"), "]52;c;evil");
+        assert_eq!(control_safe("a\rb\nc\td"), "abcd");
+        assert_eq!(
+            control_safe("caf\u{e9} \u{4e2d}\u{6587}"),
+            "caf\u{e9} \u{4e2d}\u{6587}"
+        );
+        assert_eq!(control_safe("plain"), "plain");
     }
 
     #[test]
