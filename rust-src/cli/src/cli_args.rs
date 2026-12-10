@@ -251,7 +251,11 @@ fn negative_number(token: &str) -> bool {
         return false;
     }
     if let Some((a, b)) = body.split_once('.') {
-        a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit())
+        // argparse's -\d*\.\d+: digits after the dot are required, so
+        // "-." and "-1." are unknown arguments, never values (P37)
+        a.chars().all(|c| c.is_ascii_digit())
+            && !b.is_empty()
+            && b.chars().all(|c| c.is_ascii_digit())
     } else {
         body.chars().all(|c| c.is_ascii_digit())
     }
@@ -789,6 +793,30 @@ mod tests {
                 .unwrap_or_default(),
             other => panic!("expected an error, got {other:?}"),
         }
+    }
+
+    /// P37: `-.` and `-1.` are unrecognized arguments; `-1`, `-1.5`
+    /// and `-.5` stay positional values.
+    #[test]
+    fn negative_number_tokens_need_digits_after_the_dot() {
+        assert_eq!(
+            error_of(&["-."]),
+            "ytsumrizer.py: error: unrecognized arguments: -."
+        );
+        assert_eq!(
+            error_of(&["-1."]),
+            "ytsumrizer.py: error: unrecognized arguments: -1."
+        );
+        for tok in ["-1", "-1.5", "-.5"] {
+            let Outcome::Parsed(inv) = parse_at(&[tok]) else {
+                panic!("{tok}: expected a parsed positional");
+            };
+            assert_eq!(inv.urls, vec![tok.to_string()], "{tok}");
+        }
+        assert!(!negative_number("-"));
+        assert!(!negative_number("-."));
+        assert!(!negative_number("-1."));
+        assert!(negative_number("-.5"));
     }
 
     #[test]
