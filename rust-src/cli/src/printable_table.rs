@@ -763,4 +763,19 @@ mod tests {
             "56fd2191e3fb8c13110e1f8be9c43755aaf81b071b9ad3240145f3ae5c598625"
         );
     }
+
+    fn ranges_are_sorted_disjoint(ranges: &[(u32, u32)]) -> bool {
+        ranges.iter().all(|&(start, end)| start < end)
+            && ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0)
+    }
+
+    #[test]
+    fn printable_ranges_are_sorted_and_disjoint() {
+        // The binary search in py_printable assumes this ordering; the
+        // fixture assertions prove the check itself bites.
+        assert!(ranges_are_sorted_disjoint(PRINTABLE_RANGES));
+        assert!(!ranges_are_sorted_disjoint(&[(0x30, 0x40), (0x20, 0x25)]));
+        assert!(!ranges_are_sorted_disjoint(&[(0x20, 0x30), (0x25, 0x35)]));
+        assert!(!ranges_are_sorted_disjoint(&[(0x20, 0x20)]));
+    }
 }

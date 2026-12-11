@@ -132,3 +132,23 @@ pub const WIDE_RANGES: &[(u32, u32)] = &[
     (0x20000, 0x2fffe),
     (0x30000, 0x3fffe),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::WIDE_RANGES;
+
+    fn ranges_are_sorted_disjoint(ranges: &[(u32, u32)]) -> bool {
+        ranges.iter().all(|&(start, end)| start < end)
+            && ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0)
+    }
+
+    #[test]
+    fn wide_ranges_are_sorted_and_disjoint() {
+        // The binary search in term::is_wide assumes this ordering; the
+        // fixture assertions prove the check itself bites.
+        assert!(ranges_are_sorted_disjoint(WIDE_RANGES));
+        assert!(!ranges_are_sorted_disjoint(&[(0x30, 0x40), (0x20, 0x25)]));
+        assert!(!ranges_are_sorted_disjoint(&[(0x20, 0x30), (0x25, 0x35)]));
+        assert!(!ranges_are_sorted_disjoint(&[(0x20, 0x20)]));
+    }
+}
