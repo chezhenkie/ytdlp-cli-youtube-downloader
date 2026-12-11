@@ -20,7 +20,8 @@ path = "src/main.rs"
 # the console features: VT enable, screen buffer info, the folder
 # dialog and CoTaskMemFree.
 # Phase 8 (specsheet section 4, phase-8 port notes): the network and
-# archive layers. ureq's defaults are rustls + ring + webpki-roots, so
+# archive layers. ureq runs on rustls with the ring provider and the
+# webpki roots (plus gzip), stated as explicit features below, so
 # certificate verification never reads the host trust store; the windows
 # build adds the HKCU Internet Settings fallback so proxy resolution
 # matches python's getproxies() (IF-7). zip and tar come with default
@@ -31,8 +32,12 @@ path = "src/main.rs"
 # section 4, phase-9 note; the decode-only G8 build is recorded as
 # amended).
 [dependencies]
-ureq = "3.4.2"
-flate2 = "1"
+ureq = { version = "3.4.2", default-features = false, features = [
+    "rustls",
+    "rustls-webpki-roots",
+    "gzip",
+] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 zip = { version = "9.0.0", default-features = false, features = [
     "deflate-flate2",
 ] }
@@ -55,7 +60,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
 ] }
-ureq = { version = "3.4.2", features = ["win-system-proxy"] }
+ureq = { version = "3.4.2", default-features = false, features = ["win-system-proxy"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
