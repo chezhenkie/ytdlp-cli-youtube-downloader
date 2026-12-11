@@ -29,6 +29,7 @@ jobs:
           persist-credentials: false
       - id: pinned-toolchain
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
           test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
@@ -93,6 +94,7 @@ jobs:
           persist-credentials: false
       - id: pinned-toolchain
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
           test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
@@ -153,6 +155,7 @@ jobs:
           persist-credentials: false
       - id: pinned-toolchain
         shell: bash
+        working-directory: ${{ github.workspace }}
         run: |
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
           test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
