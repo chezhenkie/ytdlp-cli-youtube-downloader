@@ -54,6 +54,19 @@ pub fn replace(src: &str, dst: &str) -> io::Result<()> {
 /// collision impossible, this only keeps the names apart.
 static MKDTEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// One staging directory: mode `0o700` on unix, as python's `mkdtemp`
+/// creates it, so the stage is never listable through the umask (P48).
+#[cfg(unix)]
+fn create_stage_dir(path: &str) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(path)
+}
+
+#[cfg(not(unix))]
+fn create_stage_dir(path: &str) -> io::Result<()> {
+    std::fs::create_dir(path)
+}
+
 /// `tempfile.mkdtemp(prefix, dir)`: a fresh directory whose name starts
 /// with `prefix`, created inside `dir`.
 pub fn mkdtemp(prefix: &str, dir: &str) -> io::Result<String> {
@@ -64,7 +77,7 @@ pub fn mkdtemp(prefix: &str, dir: &str) -> io::Result<String> {
     for _ in 0..64 {
         let seq = MKDTEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = crate::resolve::py_path_join(dir, &format!("{prefix}{stamp:x}-{seq:x}"));
-        match std::fs::create_dir(&path) {
+        match create_stage_dir(&path) {
             Ok(()) => return Ok(path),
             // taken by someone else: another name, same guarantee
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -174,6 +187,12 @@ mod tests {
                 "prefix kept: {path}"
             );
             assert!(!made.contains(&path), "fresh name: {path}");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o700, "stage dir is owner-only: {path}");
+            }
             made.push(path);
         }
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4);

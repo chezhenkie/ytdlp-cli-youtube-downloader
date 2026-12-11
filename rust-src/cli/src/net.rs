@@ -144,6 +144,31 @@ impl HttpRt for UreqHttp {
     }
 }
 
+/// Serial for the unique part names; the create-new open is what makes
+/// a collision impossible, this only keeps the names apart.
+static PART_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The download's staging file beside `dest`, created create-new under
+/// a unique `.part-<pid>-<seq>` name: a pre-planted `<dest>.part`
+/// symlink is never opened or followed (P48).
+fn create_part(dest: &str) -> Result<(std::fs::File, String), String> {
+    use std::sync::atomic::Ordering;
+    for _ in 0..64 {
+        let seq = PART_SEQ.fetch_add(1, Ordering::Relaxed);
+        let part = format!("{dest}.part-{}-{seq}", std::process::id());
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part)
+        {
+            Ok(file) => return Ok((file, part)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("no free part name".to_string())
+}
+
 impl UreqHttp {
     /// `file` with the byte budget injected, so tests scale it down
     /// instead of serving half a gibibyte (P10).
@@ -160,8 +185,7 @@ impl UreqHttp {
         // python reads the Content-Length header and keeps 0 unless it
         // is all digits, which is what a chunked answer gives
         let total = res.body().content_length().map(|n| n as i64).unwrap_or(0);
-        let part = pyfs::with_suffix(dest, ".part");
-        let mut fh = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let (mut fh, part) = create_part(dest)?;
         let mut reader = res.body_mut().as_reader();
         let mut buf = vec![0u8; CHUNK];
         let mut got: i64 = 0;
@@ -598,6 +622,50 @@ mod tests {
             assert_eq!(err, "download exceeds the 65536-byte budget");
             assert!(!std::path::Path::new(&dest).exists());
             assert!(!std::path::Path::new(&format!("{dest}.part")).exists());
+            std::fs::remove_dir_all(&dir).unwrap();
+        });
+    }
+
+    /// P48: a symlink planted at the predictable `<dest>.part` name is
+    /// never followed - the download stages under a unique part name,
+    /// lands on `dest`, and leaves the sentinel byte-identical.
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_part_symlink_is_never_followed() {
+        env_test(|| {
+            let (port, server) = one_shot(ok_response("hello").into_bytes());
+            let dir = scratch("file-part-link");
+            let dest = format!("{dir}/blob");
+            let sentinel = format!("{dir}/sentinel");
+            std::fs::write(&sentinel, b"keep me").unwrap();
+            std::os::unix::fs::symlink(&sentinel, format!("{dest}.part")).unwrap();
+            let mut http = UreqHttp::new();
+            let out = http
+                .file(
+                    &format!("http://127.0.0.1:{port}/blob"),
+                    &dest,
+                    DL_TIMEOUT,
+                    None,
+                )
+                .unwrap();
+            server.join().unwrap();
+            assert_eq!(out.bytes, 5);
+            assert_eq!(std::fs::read(&dest).unwrap(), b"hello");
+            assert_eq!(
+                std::fs::read(&sentinel).unwrap(),
+                b"keep me",
+                "the planted link target is untouched"
+            );
+            let mut names: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            assert_eq!(
+                names,
+                ["blob", "blob.part", "sentinel"],
+                "no staging file is left behind"
+            );
             std::fs::remove_dir_all(&dir).unwrap();
         });
     }
