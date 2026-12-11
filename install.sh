@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/chezhenkie/ytsumrizer/main/install.sh | sh
 #
 # Options (when piped, pass them after sh -s --):
-#   --version V   install release V (like v2.15.0) instead of the latest
+#   --version V   install release V (like vX.Y.Z) instead of the latest
 #   --uninstall   remove the tree and the ytsumrizer link
 #
 # On musl systems (Alpine) the musl bundle is installed automatically: the
@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
 			echo "install.sh: $1 is ignored - one bundle per platform now" >&2
 			;;
 		--version)
-			[ $# -ge 2 ] || die "--version needs a value like v2.15.0"
+			[ $# -ge 2 ] || die "--version needs a value like vX.Y.Z"
 			version=$2
 			shift
 			;;
@@ -114,10 +114,14 @@ elif [ -e "$link" ]; then
 	die "refusing to replace $link - it is not this installation's link; remove it and re-run"
 fi
 
-case $version in
-	latest|v*) ;;
-	*) version=v$version ;;
-esac
+if [ "$version" != latest ]; then
+	case $version in
+		v*) ;;
+		*) version=v$version ;;
+	esac
+	printf '%s' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+		|| die "--version must be latest or vX.Y.Z: $version"
+fi
 
 if [ "$version" = latest ]; then
 	base=$github/releases/latest/download
@@ -172,7 +176,7 @@ set -- "$tmp"/x/*
 if [ $# -eq 1 ] && [ -d "$1" ]; then
 	payload=$1
 fi
-[ -f "$payload/ytsumrizer" ] || die "the archive does not look like a ytsumrizer bundle"
+[ -x "$payload/ytsumrizer" ] || die "the archive does not look like a ytsumrizer bundle"
 
 mkdir -p "$HOME/.local/share" "$HOME/.local/bin"
 stage=$(mktemp -d "$HOME/.local/share/.ytsumrizer-stage.XXXXXX")
