@@ -650,7 +650,10 @@ mod tests {
     #[test]
     fn py_repr_renders_containers_recursively_and_escapes_strings() {
         assert_eq!(
-            py_repr(&Value::Arr(vec![Value::Int(1), Value::Str("a".to_string())])),
+            py_repr(&Value::Arr(vec![
+                Value::Int(1),
+                Value::Str("a".to_string())
+            ])),
             "[1, 'a']"
         );
         assert_eq!(
