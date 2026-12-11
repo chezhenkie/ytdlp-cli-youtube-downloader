@@ -6,10 +6,10 @@ What a machine needs to run a release bundle. Installation steps are in `README.
 
 | System | Artifact | Requirement |
 |---|---|---|
-| Windows x64 | `setup.exe` or zip | A 64-bit Windows installation. The setup installs for the current user and needs no administrator. |
+| Windows x64 | `setup.exe` or zip | Windows 10 or newer (64-bit) for `setup.exe`; the zip runs from any folder on a 64-bit Windows installation. The setup installs for the current user and needs no administrator. |
 | Windows on Arm | arm64 zip | Windows 11 on Arm. The bundle carries the x64 ffmpeg, which runs under emulation; no arm64 installer is published. |
-| Linux x64, glibc | tar.gz or `install.sh` | A glibc-based x86_64 distribution. |
-| Linux arm64, glibc | tar.gz or `install.sh` | A glibc-based aarch64 distribution. |
+| Linux x64, glibc | tar.gz or `install.sh` | A glibc-based x86_64 distribution at glibc 2.39 or newer. The glibc bundles are built on ubuntu-24.04 and CI asserts the cli needs no symbol above GLIBC_2.39. |
+| Linux arm64, glibc | tar.gz or `install.sh` | A glibc-based aarch64 distribution at glibc 2.39 or newer. The same build base and ceiling apply. |
 | Linux x64 or arm64, musl | tar.gz | Alpine or another musl distribution, with yt-dlp installed through `apk`. |
 | macOS arm64 | pkg | macOS 15 or newer on Apple silicon. Intel Macs are not supported. |
 

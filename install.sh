@@ -30,7 +30,7 @@ usage() {
 usage: install.sh [--version vX.Y.Z] [--uninstall]
 
   --version V  install release V instead of the latest one
-  --uninstall  remove ~/.local/share/ytsumrizer and the ~/.local/bin/ytsumrizer link
+  --uninstall  remove ~/.local/share/ytsumrizer and this installation's ~/.local/bin/ytsumrizer link
 
 On musl (Alpine) the musl bundle (cli, srtstripper and static converter)
 is installed and yt-dlp comes from apk. The glibc bundle carries yt-dlp,

@@ -14,7 +14,7 @@ The four key rows sit above the numbered menu under the light blue clipboard lin
 
 ## Use
 
-The four direct keys work on the clipboard: `0` video with sound and subtitles, `s` the stripped summary, `a` audio only, `v` video only. The last three leave the stored settings untouched. The summary also saves the video description as a `.txt` beside the text, so its links and context are at hand. When no subtitle text can be made, the summary asks whether to download the audio only for transcribing; `y` starts it and `n` skips it. With no subtitle file to strip it still writes the alpha text where the stripped text would land, with `no subtitles available` inside. While a download runs, the file's title sits above the progress line.
+The four direct keys work on the clipboard: `0` video with sound and subtitles, `s` the stripped summary, `a` audio only, `v` video only. The last three leave the stored settings untouched. The summary also saves the video description as a `.txt` beside the text, so its links and context are at hand. When no subtitle text can be made, the summary asks whether to download the audio only for transcribing; `y` starts it and `n` skips it. With no subtitle file to strip it first writes the alpha text where the stripped text would land, with `no subtitles available` inside; an accepted audio-only run removes that placeholder again. While a download runs, no title line is painted; the resolved name appears in the verdict line.
 
 Several links can be taken at once. Spaces, commas and line breaks separate them; a link keeps its own characters. The keys run the list in order, the menu repaints before each link, and `url i of n` names the current one; escape stops the current download and the rest of the list.
 
@@ -71,7 +71,7 @@ Unpack a tar.gz and run `./ytsumrizer`, or use the installer:
 curl -fsSL https://raw.githubusercontent.com/chezhenkie/ytsumrizer/main/install.sh | sh
 ```
 
-It fetches the newest release, checks the digest, unpacks to `~/.local/share/ytsumrizer` and links `~/.local/bin/ytsumrizer`. Nothing runs as root. `sh -s -- --version <tag>` pins a release from v2.15.0 on (older tags carry the ytdlp-cli asset names) and `sh -s -- --uninstall` removes the tree and the link. On musl systems the script takes the musl bundle; `apk add yt-dlp` provides yt-dlp, ffmpeg and the JS runtime.
+It fetches the newest release, checks the digest, unpacks to `~/.local/share/ytsumrizer` and links `~/.local/bin/ytsumrizer`. Nothing runs as root. `sh -s -- --version <tag>` pins a release from v2.15.0 on (older tags carry the ytdlp-cli asset names) and `sh -s -- --uninstall` removes the tree and this installation's link; a foreign link stays. On musl systems the script takes the musl bundle; `apk add yt-dlp` provides yt-dlp, ffmpeg and the JS runtime.
 
 ### Agent skill
 
@@ -103,7 +103,7 @@ Example request: `@ytsumrizer https://youtu.be/xxxx`
 
 What a machine needs to run a bundle. The full detail is in `requirements.md`; the summary is:
 
-- Supported systems: 64-bit Windows (the setup installs for the current user and needs no administrator; Windows 11 on Arm takes the arm64 zip), glibc Linux on x86_64 and aarch64, Alpine or another musl Linux with yt-dlp installed through `apk`, and macOS 15 or newer on Apple silicon (Intel Macs are not supported).
+- Supported systems: 64-bit Windows (the setup needs Windows 10 or newer, installs for the current user and needs no administrator; Windows 11 on Arm takes the arm64 zip), glibc 2.39 or newer Linux on x86_64 and aarch64 (the glibc bundles are built on ubuntu-24.04 and CI asserts the cli needs no symbol above GLIBC_2.39), Alpine or another musl Linux with yt-dlp installed through `apk`, and macOS 15 or newer on Apple silicon (Intel Macs are not supported).
 - Runtime: the Windows, Linux glibc and macOS bundles carry the cli, yt-dlp with its Python runtime, ffmpeg, the srt stripper and the platform converter, so no Python, ffmpeg, Node.js or Visual C++ redistributable has to be installed and both Windows binaries are statically linked. The musl bundles carry the cli, the srt stripper and the static converter; `apk add yt-dlp` provides yt-dlp and ffmpeg. Node.js is optional: when `node` is on PATH the cli passes `--js-runtimes node` to yt-dlp.
 - Disk and network: the program folder must be writable (`config/settings.json` sits beside the executable and a self-update replaces it) and the output folder must have room for the downloads and the work folder. Outbound HTTPS only, to the sites yt-dlp supports and to GitHub for `install.sh`, the release check and the updater; no inbound port is opened and no service runs. Proxy settings come from `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, or from the system proxy on Windows.
 - Terminal and clipboard: the menu needs an interactive terminal and the direct keys read the system clipboard. On Linux one of `wl-paste`, `xclip` or `xsel` must be on PATH, or paste the link at the prompt instead.
@@ -161,7 +161,7 @@ The interactive process flow is published at [chezhenkie.github.io/ytsumrizer](h
 - Subtitles are requested in the configured language. When YouTube serves another track instead, the pass tries the offered tracks and reports each try; a translated caption request can be refused with HTTP 429.
 - Merging containers and converting subtitles to srt need ffmpeg. Every Windows, Linux glibc and macOS bundle carries it.
 - The work folder is `.ytsumrizer-tmp` under the output folder. It is removed when the run ends, so a large download needs the disk space and a writable output folder.
-- The converter ships per platform in `resources/`, the static linux builds also in the musl bundles. An install whose `resources/` predates the per-platform pin reports the converter not found until the bundle is reinstalled.
+- The converter ships per platform in `resources/`, the static linux builds also in the musl bundles. An install whose `resources/` predates the per-platform pin reports the converter not found on Linux and macOS until the bundle is reinstalled. A Windows install from v2.16.0 carries the x64 converter, which the finder still accepts as a fallback on every platform.
 - `--update` and the tree updater do not refresh `resources/`. The converter changes only when a bundle is reinstalled.
 
 ## Checksums

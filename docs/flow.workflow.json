@@ -7,7 +7,7 @@
     "output": "docs/flow.html",
     "repository": {
       "url": "https://github.com/chezhenkie/ytsumrizer.git",
-      "revision": "0e4e30d0ab2136ed4fdda1f29b284fdd24fc594c"
+      "revision": "72fc6abea1730da9812370de92494848368747b6"
     },
     "legend": {
       "entries": {
@@ -35,102 +35,102 @@
     { "id": "u_type", "lane": "human", "col": 3, "type": "external", "label": "type at the prompt", "sublabel": "url | 0 a v s | 1-14" },
     { "id": "m_paint", "lane": "menu", "col": 2, "type": "frontend", "label": "paint the screen", "sublabel": "4 key rows over 14 items", "tag": "two blue notice lines",
       "sources": [
-        { "path": "rust-src/cli/src/menu.rs", "line": 850, "end_line": 870, "label": "paint when dirty, then quiet check" },
-        { "path": "rust-src/cli/src/ui.rs", "line": 416, "end_line": 455, "label": "render_lines: header, keys, menu" },
-        { "path": "rust-src/cli/src/ui.rs", "line": 255, "end_line": 377, "label": "menu_items: rows 1-14" }
+        { "path": "rust-src/cli/src/menu.rs", "line": 918, "end_line": 943, "label": "paint when dirty, then quiet check" },
+        { "path": "rust-src/cli/src/ui.rs", "line": 414, "end_line": 450, "label": "render_lines: header, keys, menu" },
+        { "path": "rust-src/cli/src/ui.rs", "line": 253, "end_line": 375, "label": "menu_items: rows 1-14" }
       ]
     },
     { "id": "m_route", "lane": "menu", "col": 3, "type": "frontend", "icon": "decision", "label": "route the input", "sublabel": "first http(s) link wins",
       "sources": [
-        { "path": "rust-src/cli/src/menu.rs", "line": 883, "end_line": 919, "label": "url in prompt, else act()" },
-        { "path": "rust-src/cli/src/args.rs", "line": 22, "end_line": 60, "label": "clean_url: first link, control cut" },
-        { "path": "rust-src/cli/src/tty.rs", "line": 944, "end_line": 959, "label": "quick_key: bare key on empty line" }
+        { "path": "rust-src/cli/src/menu.rs", "line": 944, "end_line": 997, "label": "url in prompt, else act()" },
+        { "path": "rust-src/cli/src/args.rs", "line": 24, "end_line": 74, "label": "clean_url: first link, control cut" },
+        { "path": "rust-src/cli/src/tty.rs", "line": 952, "end_line": 965, "label": "quick_key: bare key on empty line" }
       ]
     },
     { "id": "m_keys", "lane": "menu", "col": 4, "yOffset": 45, "type": "frontend", "label": "multi-url run loop", "sublabel": "split_urls: one run per url", "tag": "keys s a v 0; 1 asks mode",
       "sources": [
-        { "path": "rust-src/cli/src/menu.rs", "line": 163, "end_line": 215, "label": "clipboard_grab: every url, url i of n" },
-        { "path": "rust-src/cli/src/menu.rs", "line": 386, "end_line": 424, "label": "multi_url: mode, lines, run_batch" },
-        { "path": "rust-src/cli/src/args.rs", "line": 62, "end_line": 77, "label": "split_urls: commas, lines, 0" }
+        { "path": "rust-src/cli/src/menu.rs", "line": 208, "end_line": 258, "label": "clipboard_grab: every url, url i of n" },
+        { "path": "rust-src/cli/src/menu.rs", "line": 429, "end_line": 470, "label": "multi_url: mode, lines, run_batch" },
+        { "path": "rust-src/cli/src/args.rs", "line": 75, "end_line": 89, "label": "split_urls: commas, lines, 0" }
       ]
     },
     { "id": "m_act", "lane": "menu", "col": 4, "yOffset": -45, "type": "frontend", "label": "settings rows", "sublabel": "2-14; saved after each pick",
       "sources": [
-        { "path": "rust-src/cli/src/menu.rs", "line": 530, "end_line": 829, "label": "act(): keys and rows 1-14" },
-        { "path": "rust-src/cli/src/menu.rs", "line": 914, "end_line": 918, "label": "save after every action" }
+        { "path": "rust-src/cli/src/menu.rs", "line": 578, "end_line": 904, "label": "act(): keys and rows 1-14" },
+        { "path": "rust-src/cli/src/menu.rs", "line": 133, "end_line": 151, "label": "save(): settings write and the save warning" }
       ]
     },
     { "id": "u_cli", "lane": "updates", "col": 5, "yOffset": -45, "type": "cloud", "label": "release asset lookup", "sublabel": "one GET: tag and digest", "tag": "six cli bundles",
       "sources": [
-        { "path": "rust-src/cli/src/update.rs", "line": 115, "end_line": 130, "label": "release_asset: platform, arch, musl" },
-        { "path": "rust-src/cli/src/update.rs", "line": 150, "end_line": 168, "label": "fetch_cli: tag and asset in one GET" },
-        { "path": "rust-src/cli/src/update.rs", "line": 214, "end_line": 256, "label": "release_from_root: url and digest" }
+        { "path": "rust-src/cli/src/update.rs", "line": 119, "end_line": 133, "label": "release_asset: platform, arch, musl" },
+        { "path": "rust-src/cli/src/update.rs", "line": 156, "end_line": 175, "label": "fetch_cli: tag and asset in one GET" },
+        { "path": "rust-src/cli/src/update.rs", "line": 217, "end_line": 262, "label": "release_from_root: url and digest" }
       ]
     },
     { "id": "u_gate", "lane": "updates", "col": 5, "yOffset": 45, "type": "security", "label": "digest + selftest gate", "sublabel": "quiet checks, then rename",
       "sources": [
-        { "path": "rust-src/cli/src/update.rs", "line": 258, "end_line": 299, "label": "install_cli: selftest, then place" },
-        { "path": "rust-src/cli/src/update.rs", "line": 311, "end_line": 357, "label": "download_release: digest gate" },
-        { "path": "rust-src/cli/src/update.rs", "line": 359, "end_line": 420, "label": "fetch_and_install: extract, then stage" }
+        { "path": "rust-src/cli/src/update.rs", "line": 263, "end_line": 334, "label": "install_cli: selftest, then place" },
+        { "path": "rust-src/cli/src/update.rs", "line": 346, "end_line": 394, "label": "download_release: digest gate" },
+        { "path": "rust-src/cli/src/update.rs", "line": 395, "end_line": 454, "label": "fetch_and_install: extract, then stage" }
       ]
     },
-    { "id": "c_main", "lane": "cli", "col": 1, "type": "backend", "label": "main() dispatch", "sublabel": "load settings once", "tag": "check, selftest, update, url, menu",
+    { "id": "c_main", "lane": "cli", "col": 1, "type": "backend", "label": "main() dispatch", "sublabel": "load settings once", "tag": "all cli modes, url, menu",
       "sources": [
-        { "path": "rust-src/cli/src/main.rs", "line": 36, "end_line": 139, "label": "run(): parse, load, dispatch" },
-        { "path": "rust-src/cli/src/main.rs", "line": 613, "end_line": 697, "label": "run_menu: world and download seam" }
+        { "path": "rust-src/cli/src/main.rs", "line": 35, "end_line": 141, "label": "run(): parse, load, dispatch" },
+        { "path": "rust-src/cli/src/main.rs", "line": 668, "end_line": 801, "label": "run_menu: world and download seam" }
       ]
     },
     { "id": "r_do", "lane": "cli", "col": 3, "type": "backend", "label": "do_download", "sublabel": "preflight, argv, run mode", "tag": "subs first, then media",
       "sources": [
-        { "path": "rust-src/cli/src/exec.rs", "line": 963, "end_line": 992, "label": "url gate, run_mode, preflight, argv" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 994, "end_line": 1111, "label": "subtitle pass, fallback walk, strip" },
-        { "path": "rust-src/cli/src/args.rs", "line": 302, "end_line": 388, "label": "build_args: run_mode branches" }
+        { "path": "rust-src/cli/src/exec.rs", "line": 1123, "end_line": 1152, "label": "url gate, run_mode, preflight, argv" },
+        { "path": "rust-src/cli/src/exec.rs", "line": 1154, "end_line": 1292, "label": "subtitle pass, fallback walk, strip" },
+        { "path": "rust-src/cli/src/args.rs", "line": 315, "end_line": 402, "label": "build_args: run_mode branches" }
       ]
     },
     { "id": "r_sum", "lane": "cli", "col": 4, "type": "backend", "label": "do_summary", "sublabel": "text first; asks before audio only", "tag": "stored settings kept",
       "sources": [
-        { "path": "rust-src/cli/src/exec.rs", "line": 1294, "end_line": 1409, "label": "subtitle pass, walk, info field" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 1410, "end_line": 1488, "label": "text strip and alpha cue" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 1490, "end_line": 1576, "label": "the ask, audio from a settings copy" }
+        { "path": "rust-src/cli/src/exec.rs", "line": 1521, "end_line": 1617, "label": "subtitle pass, walk, info field" },
+        { "path": "rust-src/cli/src/exec.rs", "line": 1619, "end_line": 1705, "label": "text strip and alpha cue" },
+        { "path": "rust-src/cli/src/exec.rs", "line": 1708, "end_line": 1802, "label": "the ask, audio from a settings copy" }
       ]
     },
-    { "id": "r_verdict", "lane": "cli", "col": 5, "type": "backend", "label": "run verdict", "sublabel": "done | failed rc | stopped 130",
+    { "id": "r_verdict", "lane": "cli", "col": 5, "type": "backend", "label": "run verdict", "sublabel": "done | failed rc | stopped 130 | cancelled -1", "width": 203,
       "sources": [
-        { "path": "rust-src/cli/src/exec.rs", "line": 30, "end_line": 39, "label": "fail_sentence" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 1113, "end_line": 1146, "label": "media pass: stop, fail, done, cleanup" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 153, "end_line": 162, "label": "drop_temp_dir_force" }
+        { "path": "rust-src/cli/src/exec.rs", "line": 32, "end_line": 45, "label": "fail_sentence" },
+        { "path": "rust-src/cli/src/exec.rs", "line": 1294, "end_line": 1327, "label": "media pass: stop, fail, done, cleanup" },
+        { "path": "rust-src/cli/src/exec.rs", "line": 170, "end_line": 182, "label": "drop_temp_dir_force" }
       ]
     },
-    { "id": "r_subs", "lane": "child", "col": 3, "yOffset": -55, "type": "messagebus", "label": "subtitle pass", "sublabel": "skip-download, srt or vtt", "tag": "escape stops the run",
+    { "id": "r_subs", "lane": "child", "col": 3, "yOffset": -55, "type": "messagebus", "label": "subtitle pass", "sublabel": "skip-download, srt or vtt", "tag": "escape stops, Ctrl+C cancels",
       "sources": [
-        { "path": "rust-src/cli/src/args.rs", "line": 390, "end_line": 438, "label": "build_sub_args" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 1026, "end_line": 1110, "label": "subtitle pass and its verdicts" }
+        { "path": "rust-src/cli/src/args.rs", "line": 403, "end_line": 445, "label": "build_sub_args" },
+        { "path": "rust-src/cli/src/exec.rs", "line": 1154, "end_line": 1292, "label": "subtitle pass and its verdicts" }
       ]
     },
     { "id": "r_walk", "lane": "child", "col": 3, "yOffset": 55, "type": "messagebus", "label": "offered-track walk", "sublabel": "probe offer, at most 4 tries", "tag": "first fresh file wins",
       "sources": [
-        { "path": "rust-src/cli/src/exec.rs", "line": 629, "end_line": 672, "label": "fallback_candidates and the try cap" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 674, "end_line": 743, "label": "probe_offered_tracks" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 759, "end_line": 843, "label": "retry_offered_tracks" }
+        { "path": "rust-src/cli/src/exec.rs", "line": 676, "end_line": 720, "label": "fallback_candidates and the try cap" },
+        { "path": "rust-src/cli/src/exec.rs", "line": 721, "end_line": 838, "label": "probe_offered_tracks" },
+        { "path": "rust-src/cli/src/exec.rs", "line": 865, "end_line": 994, "label": "retry_offered_tracks" }
       ]
     },
     { "id": "r_ytdlp", "lane": "child", "col": 4, "type": "messagebus", "label": "yt-dlp media pass", "sublabel": "stdout piped; escape kills tree",
       "sources": [
-        { "path": "rust-src/cli/src/exec.rs", "line": 401, "end_line": 529, "label": "run_download: spawn, pumps, poll" },
-        { "path": "rust-src/cli/src/exec.rs", "line": 1113, "end_line": 1146, "label": "media pass, report, cleanup" },
-        { "path": "rust-src/cli/src/exec/run.rs", "line": 139, "end_line": 164, "label": "kill_tree_real on escape" }
+        { "path": "rust-src/cli/src/exec.rs", "line": 418, "end_line": 610, "label": "run_download: spawn, pumps, poll" },
+        { "path": "rust-src/cli/src/exec.rs", "line": 1294, "end_line": 1327, "label": "media pass, report, cleanup" },
+        { "path": "rust-src/cli/src/exec/run.rs", "line": 141, "end_line": 178, "label": "kill_tree_real on escape" }
       ]
     },
     { "id": "f_settings", "lane": "files", "col": 1, "type": "database", "label": "config/settings.json", "sublabel": "read once, saved on change",
       "sources": [
-        { "path": "rust-src/cli/src/config.rs", "line": 439, "end_line": 533, "label": "load_settings: read and coerce" },
-        { "path": "rust-src/cli/src/config.rs", "line": 535, "end_line": 566, "label": "save_settings: skip when unchanged" }
+        { "path": "rust-src/cli/src/config.rs", "line": 470, "end_line": 570, "label": "load_settings: read and coerce" },
+        { "path": "rust-src/cli/src/config.rs", "line": 594, "end_line": 632, "label": "save_settings: skip when unchanged" }
       ]
     },
     { "id": "f_out", "lane": "files", "col": 5, "type": "database", "label": "output folder", "sublabel": "ytsumrizer-downloads, .ytsumrizer-tmp",
       "sources": [
-        { "path": "rust-src/cli/src/args.rs", "line": 226, "end_line": 255, "label": "output_args: -P home and temp" },
-        { "path": "rust-src/cli/src/resolve.rs", "line": 1063, "end_line": 1090, "label": "resolve_outdir: saved wins, else base" },
+        { "path": "rust-src/cli/src/args.rs", "line": 239, "end_line": 269, "label": "output_args: -P home and temp" },
+        { "path": "rust-src/cli/src/resolve.rs", "line": 1087, "end_line": 1160, "label": "resolve_outdir: saved wins, else base" },
         { "path": "rust-src/cli/src/resolve.rs", "line": 302, "end_line": 311, "label": "folder name constants" }
       ]
     }
@@ -184,7 +184,7 @@
       "items": [
         "A pass that wrote no subtitle file probes the offer once: language, native tracks and automatic tracks, keys only, under 1 KB per video.",
         "Candidates run from the native track in the video language to the requested pattern; generated translations are never candidates because they answer 429.",
-        "At most four tries run automatically, each printed as 'subtitle fallback - ...'; escape during a try ends the run with rc 130.",
+        "At most four tries run automatically, each printed as 'subtitle fallback - ...'; escape during a try ends the run with rc 130, Ctrl+C ends it cancelled at rc -1, and a try that answers 429 pauses 1 s before the next spawn.",
         "do_summary runs the same walk before it offers the audio-only pass.",
         "The s key strips the fresh files to text whatever the stored stripper settings say; with no text it leaves the alpha cue file and asks for the audio."
       ]

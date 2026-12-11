@@ -98,7 +98,7 @@
 
 #### All platforms
 
-* The updater's release page line fits the window. The full URL ran to 76 columns and left the box; the line now prints `github.com/chezhenkie/ytdlp-cli-youtube-downloader/releases` without the scheme, 68 columns with its indent, and a browser opens it as https.
+* The updater's release page line fits the window. The full URL ran to 69 columns and left the box; the line now prints `github.com/chezhenkie/ytdlp-cli-youtube-downloader/releases` without the scheme, 61 columns with its indent, and a browser opens it as https.
 * The saved-file line names the media, not the info field. When the description sat beside the media with the same mtime, the newest-file report could pick the `.description` (0 MB); the report now skips the `.description` and `.txt` sidecars.
 
 ## 2.13.0
