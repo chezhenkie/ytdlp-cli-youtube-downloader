@@ -952,15 +952,17 @@ pub fn find_converter(root: &str) -> Option<String> {
     first_existing(cands)
 }
 
-/// `find_ffmpeg_dir`: saved path used as a dir, else its parent when the
-/// parent exists; then `bin/ffmpeg[.exe]`; then `which("ffmpeg")`'s
-/// parent directory.
+/// `find_ffmpeg_dir`: saved path used as a dir, else its parent when an
+/// ffmpeg executable actually exists in it (a missing saved file never
+/// promotes its parent, P49); then `bin/ffmpeg[.exe]`; then
+/// `which("ffmpeg")`'s parent directory.
 pub fn find_ffmpeg_dir(
     saved: &Obj,
     bin_dir: &str,
     is_windows: bool,
     which: &mut dyn FnMut(&str) -> Option<String>,
 ) -> Result<Option<String>, ShapeKind> {
+    let binname = if is_windows { "ffmpeg.exe" } else { "ffmpeg" };
     if let Some(v) = config::get(saved, "ffmpeg_path")
         && config::py_truthy(v)
     {
@@ -972,14 +974,14 @@ pub fn find_ffmpeg_dir(
             return Ok(Some(p));
         }
         let parent = py_path_parent(&p);
-        if std::fs::metadata(&parent)
-            .map(|m| m.is_dir())
+        let in_parent = py_path_join(&parent, binname);
+        if std::fs::metadata(&in_parent)
+            .map(|m| m.is_file())
             .unwrap_or(false)
         {
             return Ok(Some(parent));
         }
     }
-    let binname = if is_windows { "ffmpeg.exe" } else { "ffmpeg" };
     let binfile = py_path_join(bin_dir, binname);
     if std::fs::metadata(&binfile)
         .map(|m| m.is_file())
@@ -2261,6 +2263,45 @@ mod tests {
         assert!(lines[4].starts_with("output folder : "));
         assert!(lines[4].ends_with("downloads"));
         assert!(lines[5].ends_with("(exists=False)"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P49: a saved ffmpeg path that does not exist answers no ffmpeg
+    /// dir instead of promoting its parent; the parent answers only
+    /// once an ffmpeg executable is actually in it, and a saved
+    /// directory still answers itself.
+    #[test]
+    fn a_missing_saved_ffmpeg_never_promotes_its_parent() {
+        let dir = scratch("ffmpeg-saved");
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).expect("bin");
+        let bin_s = bin.to_string_lossy().into_owned();
+        let dir_s = dir.to_string_lossy().into_owned();
+        let saved_with = |p: &str| {
+            let mut s = config::defaults();
+            config::set(&mut s, "ffmpeg_path", Value::Str(p.to_string()));
+            s
+        };
+        let mut no_which = |_: &str| None;
+        // the saved file is missing and its parent holds no ffmpeg:
+        // no dir from the saved path, and the empty bin/ and which
+        // fallbacks answer None too
+        let missing = dir.join("ffmpeg").to_string_lossy().into_owned();
+        assert_eq!(
+            find_ffmpeg_dir(&saved_with(&missing), &bin_s, false, &mut no_which).unwrap(),
+            None
+        );
+        // with the executable present in the parent, the parent answers
+        std::fs::write(&missing, b"x").expect("ffmpeg file");
+        assert_eq!(
+            find_ffmpeg_dir(&saved_with(&missing), &bin_s, false, &mut no_which).unwrap(),
+            Some(dir_s.clone())
+        );
+        // a saved directory still answers itself
+        assert_eq!(
+            find_ffmpeg_dir(&saved_with(&dir_s), &bin_s, false, &mut no_which).unwrap(),
+            Some(dir_s)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
