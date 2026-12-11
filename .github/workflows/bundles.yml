@@ -18,6 +18,9 @@ name: bundles
 # Nine release files with RELEASE-NOTES.md. No bare cli image is published on
 # any platform. Windows arm64 ships no setup.exe: the x64 installer is the
 # only one built, and the arm64 payload unpacks from the zip.
+# Linux glibc floor: the glibc jobs build on ubuntu-24.04 (glibc 2.39),
+# and each asserts the built cli's maximum GLIBC symbol version stays at
+# or below 2.39, so the floor moves only when that pin moves.
 #
 # The installers are built here and proven here, not just assembled: the
 # windows job silently installs the setup.exe, runs the installed binary's
@@ -444,7 +447,7 @@ jobs:
 
   linux-bundle:
     name: linux bundle
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -456,6 +459,16 @@ jobs:
       - name: build the release binary
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
+      - name: assert the glibc floor (ubuntu-24.04, glibc 2.39)
+        run: |
+          set -euo pipefail
+          glibc_max=$(objdump -T rust-src/target/release/ytsumrizer | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)*' | sort -Vu | tail -n 1 || true)
+          test -n "$glibc_max" || { echo "no GLIBC version symbols in the cli - objdump output shape changed?"; exit 1; }
+          highest=$(printf '%s\n%s\n' 'GLIBC_2.39' "$glibc_max" | sort -V | tail -n 1)
+          if [ "$highest" != 'GLIBC_2.39' ]; then
+            echo "glibc floor exceeded: cli needs $glibc_max, ceiling is GLIBC_2.39 (ubuntu-24.04)"; exit 1
+          fi
+          echo "glibc ceiling ok: $glibc_max <= GLIBC_2.39"
       - name: verify payload pins and assemble
         run: |
           set -euo pipefail
@@ -558,6 +571,16 @@ jobs:
       - name: build the release binary
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
+      - name: assert the glibc floor (ubuntu-24.04, glibc 2.39)
+        run: |
+          set -euo pipefail
+          glibc_max=$(objdump -T rust-src/target/release/ytsumrizer | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)*' | sort -Vu | tail -n 1 || true)
+          test -n "$glibc_max" || { echo "no GLIBC version symbols in the cli - objdump output shape changed?"; exit 1; }
+          highest=$(printf '%s\n%s\n' 'GLIBC_2.39' "$glibc_max" | sort -V | tail -n 1)
+          if [ "$highest" != 'GLIBC_2.39' ]; then
+            echo "glibc floor exceeded: cli needs $glibc_max, ceiling is GLIBC_2.39 (ubuntu-24.04)"; exit 1
+          fi
+          echo "glibc ceiling ok: $glibc_max <= GLIBC_2.39"
       - name: verify payload pins and assemble
         run: |
           set -euo pipefail
