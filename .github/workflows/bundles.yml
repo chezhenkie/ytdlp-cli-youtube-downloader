@@ -21,6 +21,9 @@ name: bundles
 # Linux glibc floor: the glibc jobs build on ubuntu-24.04 (glibc 2.39),
 # and each asserts the built cli's maximum GLIBC symbol version stays at
 # or below 2.39, so the floor moves only when that pin moves.
+# The Rust version is pinned once, in rust-src/rust-toolchain.toml; no job
+# repeats it. The windows bundle jobs' Python 3.13 pin stays: those jobs
+# run Python only for the PE and release-document checks.
 #
 # The installers are built here and proven here, not just assembled: the
 # windows job silently installs the setup.exe, runs the installed binary's
@@ -134,8 +137,6 @@ jobs:
         with:
           python-version: '3.13'
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.98.0
       - name: build the release binary (crt-static from repo .cargo/config.toml)
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
@@ -359,8 +360,6 @@ jobs:
         with:
           python-version: '3.13'
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.98.0
       - name: build the release binary (arm64)
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
@@ -481,8 +480,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.98.0
       - name: build the release binary
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
@@ -594,8 +591,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.98.0
       - name: build the release binary
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
@@ -708,7 +703,6 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          toolchain: 1.98.0
           targets: x86_64-unknown-linux-musl
       - name: musl C toolchain (ring compiles C for the target)
         run: |
@@ -794,7 +788,6 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          toolchain: 1.98.0
           targets: aarch64-unknown-linux-musl
       - name: musl C toolchain (ring compiles C for the target)
         run: |
@@ -879,8 +872,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.98.0
       - name: build the release binary
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer

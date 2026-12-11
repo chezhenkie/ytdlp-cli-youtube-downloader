@@ -29,7 +29,6 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          toolchain: 1.98.0
           components: rustfmt, clippy
       - name: fmt
         run: cargo fmt --all --check
@@ -44,7 +43,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools
-          rustup target add --toolchain 1.98.0 x86_64-unknown-linux-musl
+          rustup target add x86_64-unknown-linux-musl
           cargo check --locked --workspace --target x86_64-unknown-linux-musl
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: runner.os == 'Linux'
@@ -86,8 +85,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.98.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.14.4'
@@ -141,7 +138,6 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          toolchain: 1.98.0
           targets: x86_64-unknown-linux-musl
       - name: musl C toolchain (ring compiles C for the target)
         run: |
