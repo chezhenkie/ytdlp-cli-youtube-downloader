@@ -75,7 +75,7 @@ Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 e
 - [x] F50 - `pyfs::replace` doc does not match the Windows implementation; embedded NUL truncates - recorded risk P50, not fixed by decision
 - [x] F51 - Recursive `rmtree_quiet` can overflow the stack and silently skip non-UTF8 names - fixed P51 bda7070
 - [x] F52 - Small/shim-level defects grouped by file - fixed P52 94f6099
-- [x] F56 - The 100-run hygiene test passes when its stand-in is missing - fixed P53 328d299
+- [x] F56 - The 100-run hygiene test passes when its stand-in is missing - fixed P53 328d299+de35f5d
 - [x] F57 - Release-digest test silently passes with no artifacts - fixed P54 705fcee
 - [x] F58 - Selftest checks that compare code against itself, or assert constants - fixed P55 98ad968
 - [x] F59 - Most argv checks are presence/first-match only - fixed P56 6ef4a6b
@@ -102,7 +102,7 @@ Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 e
 - [x] F89 - Installer PATH handling: `REG_EXPAND_SZ` rewrite and expand-var duplicates unhandled - fixed P73 11a7e49
 - [x] F90 - fake-ytdlp `-U` ignores copy/rename errors and prints success regardless; argv record breaks on newlines - fixed P74 4db24de
 - [x] F91 - `pe_imports.py` can PASS with zero imports - fixed P75 148e939
-- [x] F92 - Toolchain/Python pins are duplicated and already inconsistent - fixed P76 f11cd59+f6781f8
+- [x] F92 - Toolchain/Python pins are duplicated and already inconsistent - fixed P76 f11cd59+f6781f8+ac33dd4
 - [ ] C03 - FR-16 names the wrong OriginalFilename - open P77
 - [ ] C04 - `specsheet/03-native-decisions.md:60` carries two corrupted bytes - open P78
 - [x] C06 - FR-7's "the only interruption is escape" is stale - fixed P29 a25794a
