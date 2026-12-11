@@ -1,6 +1,6 @@
 # Audit process manual
 
-Applies to any existing codebase or subsystem that needs an audit before further work: rewrite, hardening, publication, or a migration. The process is code-first, then documents, then triage, then execution. It runs in one session per scope, or one session per pass when the scope is split.
+Applies to any existing codebase or subsystem that needs an audit before further work: rewrite, hardening, publication, or a migration. The process is code-first, then documents, then triage, then execution. It runs in one session per scope, or one session per pass when the scope is split. Step 4 may span sessions at batch boundaries.
 
 ## Scope and passes
 
@@ -37,7 +37,7 @@ Layer check: every wrapper, script, task, shim, legacy cleanup or generated file
 
 **2.** Document cross-check. Read the handoff, the docs, the specs, and the changelog. Compare every claim against the code and the artifact. Run every documented install and startup command in a scratch root and compare the generated files, tasks or units and processes. Append contradicting findings to the same audit document. A documented behavior the code does not implement is a finding, not a docs edit.
 
-**3.** Critical triage. Re-read the audit document against itself. Drop duplicates, merge related items, and re-rank by severity and cost. Survival in the code is not acceptance: triage also rejects or records findings whose trigger is not reachable in normal use. Write a second document containing only accepted items. Each item names an id, severity, the findings it closes, who hits the trigger or the precondition it needs, the change, the files touched, the test, live check or build check that proves it, the risk of doing it, and the decision.
+**3.** Critical triage. Re-read the audit document against itself. Drop duplicates, merge related items, and re-rank by severity and cost. Survival in the code is not acceptance: triage also rejects or records findings whose trigger is not reachable in normal use. Write a second document containing only accepted items. Each item names an id, severity, the findings it closes, who hits the trigger or the precondition it needs, the change, the files touched, the document sentences it changes, the test, live check or build check that proves it, the risk of doing it, and the decision.
 Every finding maps to exactly one item, one rejected line, or one recorded-risk line; the plan ends with a totals table that reconciles to the code document. The audit document stays as the record; the plan document is what gets executed.
 
 Reject with one line when any of these holds:
@@ -46,7 +46,9 @@ Reject with one line when any of these holds:
 - The fix cost (code, tests, and the surface they add) exceeds the effect at Low or Note severity. Record it as an accepted risk instead of an execution item.
 An accepted risk recorded for one finding governs the same trust boundary for every other finding: an item that presupposes the opposite trust model reconciles with the recorded decision or is rejected by it. Rejected means the finding does not survive scrutiny; recorded risk means it is real and deliberately not fixed. Do not mix the two lines.
 
-**4.** Execute the plan. One commit per item or per coherent group. After any change, rerun the checks that would fail if it regressed: tests, verifier, link check, health check. A change that touches a running system also needs the live check. Stop and report if a check fails; do not stack a second fix on an unverified one.
+Re-triage after acceptance: when the gate itself changes, edit this manual first, then re-triage the plan under the new gate in its own commit with the totals reconciled, then execute under the new split. An accepted item moves to recorded risk only through that sequence, never by silent omission from a batch.
+
+**4.** Execute the plan, only after the user accepts it and names the phase in a go-ahead. One commit per item or per coherent group, grouped into batches by file cluster. Verify every item locally before its commit; push and run the dispatched workflow proofs once per batch, not once per item, because a workflow item is proved by the run on the pushed sha, never by a local parse. A cancelled job with zero steps never got a runner and is not a failure: rerun the failed job only, once. After any change, rerun the checks that would fail if it regressed: tests, verifier, link check, health check. A change that touches a running system also needs the live check. Stop and report if a check fails; do not stack a second fix on an unverified one. A defect the batch verification finds lands as its own fix commit naming the item it came from, never folded silently into the next item. Where the plan pins no wording or constant, the executor picks the smallest consistent choice and records it in the project handoff. Each pushed batch updates the execution record: the plan gains the done mark and commit sha per item in one batch commit at most, and the handoff carries the completed item range, the last commit, the origin state, and any pending workflow run. A doc pass per batch closes the sentences the batch falsified.
 
 **5.** Post-audit document check. Repeat step 0 and the artifact and scratch-install checks: match all documents to code and the shipped artifact, check every document for stale or erroneous claims, clean up the workspace, and check that everything is committed or pushed.
 
@@ -76,4 +78,4 @@ Keep both documents in the repository's audit folder, not on a desktop or in cha
 
 ## Session boundary
 
-If the audit cannot finish in one session, stop at the end of a step, not in the middle of one. The handoff then carries: the scope, which steps are closed, the path of both documents, and the next step. A half-written audit document is worse than none.
+If the audit cannot finish in one session, stop at the end of a step, not in the middle of one. Step 4 commonly spans sessions: stop at a batch boundary there, never mid-item. The handoff then carries: the scope, which steps are closed, the path of both documents, the next step, and for Step 4 the completed item range, the last commit, the origin state, pending workflow runs, and the doc-pass state. The handoff carries state and pointers, not a copy of the spec: a rule the specsheet states lives there once, and the handoff names the section. A handoff that duplicates the specsheet goes stale silently and stops being read. A half-written audit document is worse than none.
