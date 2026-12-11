@@ -186,7 +186,7 @@ The bundled yt-dlp is the official onedir build for the platform. The bundled ff
 | `RELEASE-NOTES.md` | Sizes and digests of the current release |
 | `LICENSE` | MIT license text shipped in every bundle |
 | `THIRD-PARTY-NOTICES.md` | Bundle licensing and payload pins |
-| `audit/` | The closed audit record |
+| `audit/` | The audit record: process manual, code audits and triage plans |
 | `.github/workflows/` | CI and bundle assembly |
 
 ## Build
