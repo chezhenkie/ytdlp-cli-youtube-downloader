@@ -1699,8 +1699,8 @@ mod tests {
             .with_text(RELEASES_API, &body)
             .with_file("https://example.invalid/asset", &zip);
         h.reader = ScriptedReader::new(vec![ScriptItem::Line("y".to_string())]);
-        // phase 9 lands --selftest, so this is exactly what the shipped
-        // binary answers today: the install is inert by construction
+        // a refusing gate (rc 2): the new image is rejected and the
+        // running image stays untouched
         h.selftest_rc = 2;
         let mut s = settings();
         assert!(!h.check(&mut s, true).unwrap());
