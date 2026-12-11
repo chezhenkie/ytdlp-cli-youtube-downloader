@@ -126,8 +126,19 @@ else
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ytsumrizer.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
-trap 'rm -rf "$tmp"; exit 1' HUP INT TERM
+stage=
+aside=
+cleanup() {
+	if [ -n "$aside" ] && { [ -e "$aside" ] || [ -L "$aside" ]; } && [ ! -e "$target" ] && [ ! -L "$target" ]; then
+		mv "$aside" "$target" 2>/dev/null || true
+	fi
+	rm -rf "$tmp"
+	if [ -n "$stage" ]; then
+		rm -rf "$stage"
+	fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 echo "fetching the release notes ($version)"
 curl -fsSL "$base/RELEASE-NOTES.md" -o "$tmp/notes.md" \
@@ -164,15 +175,28 @@ fi
 [ -f "$payload/ytsumrizer" ] || die "the archive does not look like a ytsumrizer bundle"
 
 mkdir -p "$HOME/.local/share" "$HOME/.local/bin"
-new=$HOME/.local/share/.ytsumrizer.new.$$
-rm -rf "$new"
+stage=$(mktemp -d "$HOME/.local/share/.ytsumrizer-stage.XXXXXX")
+aside=$stage/old
+new=$stage/new
 mv "$payload" "$new"
 if [ -d "$target/config" ]; then
 	mkdir -p "$new/config"
 	cp -Rp "$target/config/." "$new/config/"
 fi
-rm -rf "$target"
-mv "$new" "$target"
+if [ -e "$target" ] || [ -L "$target" ]; then
+	mv "$target" "$aside"
+fi
+if ! mv "$new" "$target"; then
+	if [ -e "$aside" ] || [ -L "$aside" ]; then
+		mv "$aside" "$target" || true
+	fi
+	aside=
+	die "cannot move the new tree into place - the previous install was restored"
+fi
+if [ -e "$aside" ] || [ -L "$aside" ]; then
+	rm -rf "$aside"
+fi
+aside=
 
 ln -sf "$target/ytsumrizer" "$link"
 
