@@ -715,7 +715,11 @@ pub fn act(
                             print_line(io, &c(world.use_color, A_AMBER, &format!("  {text}")));
                         }
                         print_lines(io, &block);
-                        io.out.write(&format!("\x1b[{}A", block.len() + 1));
+                        // every printed line ended with a newline, so the
+                        // cursor sits block+said rows below the input row
+                        // the first verdict overwrote: step back over the
+                        // block and each verdict line (P41)
+                        io.out.write(&format!("\x1b[{}A", block.len() + said.len()));
                         io.out.flush();
                         tty::hold(io.out, io.reader);
                     } else {
@@ -1841,6 +1845,52 @@ mod tests {
         assert!(text.contains(&format!("\x1b[{}A", block.len() + 1)));
         // the block itself is painted once in the verdict repaint
         assert!(text.contains(&block[0]));
+    }
+
+    /// P41: a two-verdict answer (a bad code, then nothing valid left)
+    /// rewinds over the block plus both verdict lines, landing back on
+    /// the input row; the one-verdict rewind above stays at block+1.
+    #[test]
+    fn item7_two_verdict_rewind_counts_every_verdict_line() {
+        let tmp = TempConfig::new();
+        let path = tmp.config_path();
+        let mut s = config::defaults();
+        std::fs::write(&path, config::render_settings_file(&s)).expect("seed");
+        let mut rec = RecordingOut::default();
+        let mut reader = ScriptedReader::new(vec![
+            ScriptItem::Line("y".to_string()),
+            ScriptItem::Line("8".to_string()),
+            ScriptItem::Line(String::new()),
+        ]);
+        let mut download =
+            |_s: &mut Obj, _url: &str, _io: &mut Io, _mode: DownloadMode| -> i32 { 0 };
+        let mut update = |_s: &mut Obj, _io: &mut Io| -> Result<(), MenuErr> { Ok(()) };
+        let w = world(&path, "1.5.0", true, true, Some((120, 50)));
+        {
+            let mut io = Io {
+                out: &mut rec,
+                reader: &mut reader,
+            };
+            act("7", &mut s, &mut io, &w, &mut download, &mut update).unwrap();
+        }
+        let plain = ui::sub_lang_lines(WIDTH);
+        assert_eq!(plain.len(), 10);
+        let text = rec.text();
+        assert!(text.contains("  not a language code, dropped: 8"), "{text}");
+        assert!(text.contains("  nothing valid left, kept en"), "{text}");
+        assert!(
+            text.contains(&format!("\x1b[{}A", plain.len() + 2)),
+            "the rewind counts both verdict lines"
+        );
+        assert!(
+            !text.contains("\x1b[11A"),
+            "the one-verdict rewind is not reused: {text}"
+        );
+        assert_eq!(
+            config::get(&s, "subtitle_langs"),
+            Some(&Value::Str("en".to_string())),
+            "nothing valid kept the stored languages"
+        );
     }
 
     /// The results flag: only an action that paints its own screen sets
