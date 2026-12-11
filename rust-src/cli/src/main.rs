@@ -1,12 +1,11 @@
 //! ytsumrizer - native binary.
 //!
-//! Phase 8 wires the updaters: `--update` runs
-//! python's `update_all`, menu item 12 runs it inside the session, the
-//! menu start runs the once-a-day auto-update check, and the self-update
-//! gates the new image on its own `--selftest` (which refuses until
-//! phase 9, so an install attempt is inert by construction). The
-//! network is ureq behind the `net::HttpRt` seam; `src/main.rs` never
-//! dials anything itself.
+//! The updaters are wired: `--update` runs `update_all`, menu item 12
+//! runs it inside the session, the menu start runs the once-a-day
+//! auto-update check, and the self-update gates the new image on its
+//! own `--selftest` (186 checks, enforced by the binary) before
+//! anything is touched. The network is ureq behind the `net::HttpRt`
+//! seam; `src/main.rs` never dials anything itself.
 
 use std::process::ExitCode;
 

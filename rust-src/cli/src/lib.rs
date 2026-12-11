@@ -1,10 +1,10 @@
 //! ytsumrizer - native implementation of the ytsumrizer specification.
 //!
-//! Ported layer by layer from the pre-rust python line (v1.5.0, since
-//! removed from the tree): every ported function was byte-compared
-//! against it while the oracle layer lived (specsheet NFR-4; the oracle
-//! layer is retired). Layer names follow specsheet section 4: term,
-//! config, resolve, args, exec, update, ui.
+//! The library holds the whole implementation behind the binary in
+//! `main.rs`: archive, args, cli_args, clipboard, config, exec, menu,
+//! net, printable_table, pyfs, pytext, resolve, rng, selftest,
+//! settings_json, sha256, term, tty, ui, update and width_table
+//! (`testfake` is test-only). Layer names follow specsheet section 4.
 
 pub mod archive;
 pub mod args;
