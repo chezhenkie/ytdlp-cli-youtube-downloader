@@ -23,7 +23,6 @@ use crate::resolve::{self, ShapeKind};
 /// none. Python: `URL_RE.search(text or "")` then `rstrip(".,;:!?)]\"'")`.
 pub fn clean_url(text: Option<&str>) -> Option<String> {
     let text = text.unwrap_or("");
-    let mut found: Option<&str> = None;
     for (i, _) in text.match_indices('h') {
         let rest = &text[i..];
         let scheme_len = if rest.starts_with("https://") {
@@ -43,20 +42,29 @@ pub fn clean_url(text: Option<&str>) -> Option<String> {
                 .char_indices()
                 .find(|(_, c)| py_space(*c))
                 .map_or(body.len(), |(j, _)| j);
-        found = Some(&text[i..i + end]);
-        break;
+        let m = &text[i..i + end];
+        // clipboard text is untrusted: a raw control character ends the url
+        // instead of reaching a painted row or the yt-dlp argv
+        let m = match m.char_indices().find(|(_, c)| c.is_control()) {
+            Some((j, _)) => &m[..j],
+            None => m,
+        };
+        let m = m.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '"', '\'']);
+        // a bare scheme has no host: `https://` (also after the punctuation
+        // trim above, or when the next character opens the path) is not a
+        // url, so the search moves on to any later candidate
+        let Some(after_scheme) = m.get(scheme_len..) else {
+            continue;
+        };
+        let host_end = after_scheme
+            .find(['/', '?', '#'])
+            .unwrap_or(after_scheme.len());
+        if host_end == 0 {
+            continue;
+        }
+        return Some(m.to_string());
     }
-    let m = found?;
-    // clipboard text is untrusted: a raw control character ends the url
-    // instead of reaching a painted row or the yt-dlp argv
-    let m = match m.char_indices().find(|(_, c)| c.is_control()) {
-        Some((i, _)) => &m[..i],
-        None => m,
-    };
-    Some(
-        m.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '"', '\''])
-            .to_string(),
-    )
+    None
 }
 
 /// Every http(s) url in a pasted list, cleaned and in paste order.
@@ -487,6 +495,19 @@ mod tests {
         assert!(split_urls("").is_empty());
         assert!(split_urls("nothing interesting").is_empty());
         assert!(split_urls("0 0").is_empty());
+        // a bare scheme has no host and is not a url (P38)
+        assert!(split_urls("https://").is_empty());
+        assert!(split_urls("https://,,,").is_empty());
+        assert!(split_urls("https:///x").is_empty());
+        assert!(clean_url(Some("https://")).is_none());
+        assert_eq!(
+            split_urls("https:// https://youtu.be/x"),
+            strings(&["https://youtu.be/x"])
+        );
+        assert_eq!(
+            split_urls("https://youtu.be/x"),
+            strings(&["https://youtu.be/x"])
+        );
     }
 
     #[test]

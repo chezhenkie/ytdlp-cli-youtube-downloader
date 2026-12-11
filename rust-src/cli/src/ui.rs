@@ -561,9 +561,10 @@ mod tests {
             "\x1b[38;5;250m  1  \x1b[0mhttps://x/y"
         );
         assert!(batch_row(1, "https://x/y", true).ends_with("https://x/y"));
-        // "https://,,," rstrips to "https://" - the scheme's slash stops
-        // the trim - so it is a url row, not an error row
-        assert_eq!(batch_row(3, "https://,,,", false), "  3  https://");
+        // "https://,,," rstrips to a bare "https://" with no host, so it
+        // is an error row like any entry holding no http(s) link (P38)
+        assert_eq!(batch_row(3, "https://,,,", false), "  3  error in url");
+        assert_eq!(batch_row(3, "https://", false), "  3  error in url");
     }
 
     /// A link longer than the box is cut to the box width, and the run
