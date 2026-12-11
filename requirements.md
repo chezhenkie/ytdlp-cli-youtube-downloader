@@ -48,4 +48,4 @@ What a machine needs to run a release bundle. Installation steps are in `README.
 
 - The pinned Rust toolchain 1.98.0, installed by rustup from `rust-src/rust-toolchain.toml`.
 - From `rust-src/`, `cargo build --release -p ytsumrizer` writes `target/release/ytsumrizer` (`ytsumrizer.exe` on Windows).
-- The width-table and PE import checks in CI run on Python 3.14; a normal build and the Rust tests do not need Python.
+- The rust workflow's width-table and PE import checks run on Python 3.14 (ubuntu) and 3.14.4 (windows PE job); the bundle jobs' PE checks run on Python 3.13; a normal build and the Rust tests do not need Python.
