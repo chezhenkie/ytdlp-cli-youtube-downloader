@@ -87,7 +87,7 @@ Scratch installs in WSL (scratch homes under /home/user1linux/step5-homes, remov
 
 - Scratch used by this step (step5-scratch-v2161 in the workspace root with the extracted windows zip, the published-exe fixture and the check logs, and step5-homes in the WSL home) was removed after the checks.
 - No stray work folders (.ytsumrizer-tmp, ytsumrizer-downloads, target/, zip-test, inst-test) in the workspace root. Untracked before and after: PLAN-ytsumrizer-agent-skill.md only, the owner plan file; it stays. Ignored content: releases/ only, holding v2.16.1-published as the local backup of the published payload.
-- No ytsumrizer, cargo, rustc, yt-dlp, ffmpeg or srtstripper process was running after the checks.
+- No ytsumrizer, rustc, yt-dlp, ffmpeg or srtstripper process was running after the checks. An unrelated cargo test for another project was running in the same WSL distribution at that point; it was left alone.
 - origin is the only remote; 49 tags; no stash; one worktree; git fsck reports no dangling objects.
 
 ## Step 5 verdict
