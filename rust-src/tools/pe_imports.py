@@ -95,6 +95,8 @@ def main(argv=None):
     for pat in args.require:
         if not any(fnmatch.fnmatchcase(n, pat.lower()) for n in lower):
             failures.append("required import missing: pattern %s" % pat)
+    if not imports:
+        failures.append("empty import list: no imports found")
     for f in failures:
         print("FAIL: %s" % f)
     if failures:
