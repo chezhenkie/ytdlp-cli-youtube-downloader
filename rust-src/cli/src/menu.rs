@@ -171,6 +171,17 @@ fn read_line_or(io: &mut Io, prompt: &str, below: Option<&[String]>) -> Result<S
     }
 }
 
+/// A hold with the same typed contract: enter proceeds, escape backs
+/// out and EOF or Ctrl+C propagate, exactly as at a menu read (P44).
+fn hold_or(io: &mut Io) -> Result<(), MenuErr> {
+    match tty::hold(io.out, io.reader) {
+        ReadOutcome::Line(_) => Ok(()),
+        ReadOutcome::Escape => Err(MenuErr::GoBack),
+        ReadOutcome::Eof => Err(MenuErr::Eof),
+        ReadOutcome::Interrupted => Err(MenuErr::Interrupted),
+    }
+}
+
 /// The menu and its hint block: the screen every download flow starts
 /// from, repainted above each url.
 fn paint_menu(s: &Obj, io: &mut Io, world: &World) -> Result<(), MenuErr> {
@@ -209,7 +220,7 @@ fn clipboard_grab(
             io,
             &c(world.use_color, A_AMBER, "  no link on the clipboard"),
         );
-        tty::hold(io.out, io.reader);
+        hold_or(io)?;
         return Ok(ActOutcome::Repaint(true));
     }
     paint_menu(s, io, world)?;
@@ -267,7 +278,7 @@ pub fn pick_list(
     match config::py_int(&raw) {
         None => {
             print_line(io, "  invalid number");
-            tty::hold(io.out, io.reader);
+            hold_or(io)?;
             Ok(None)
         }
         Some(idx) if idx >= 1 && idx <= options.len() as i64 => {
@@ -275,7 +286,7 @@ pub fn pick_list(
         }
         Some(_) => {
             print_line(io, "  out of range");
-            tty::hold(io.out, io.reader);
+            hold_or(io)?;
             Ok(None)
         }
     }
@@ -748,13 +759,13 @@ pub fn act(
                         // block and each verdict line (P41)
                         io.out.write(&format!("\x1b[{}A", block.len() + said.len()));
                         io.out.flush();
-                        tty::hold(io.out, io.reader);
+                        hold_or(io)?;
                     } else {
                         for text in &said {
                             print_line(io, &c(world.use_color, A_AMBER, &format!("  {text}")));
                         }
                         if !under {
-                            tty::hold(io.out, io.reader);
+                            hold_or(io)?;
                         }
                     }
                 }
@@ -820,7 +831,7 @@ pub fn act(
                                     value_text(config::get(s, "playlist_max_items"))
                                 ),
                             );
-                            tty::hold(io.out, io.reader);
+                            hold_or(io)?;
                         }
                     }
                 }
@@ -834,7 +845,7 @@ pub fn act(
                 config::set(s, &key, value);
             }
             print_line(io, "  defaults restored");
-            tty::hold(io.out, io.reader);
+            hold_or(io)?;
             true
         }
         "12" => {
@@ -866,7 +877,7 @@ pub fn act(
                     ui::onoff(Some(&Value::Bool(new_value)))
                 ),
             );
-            tty::hold(io.out, io.reader);
+            hold_or(io)?;
             true
         }
         "14" | "q" | "quit" | "exit" => {
@@ -1179,6 +1190,42 @@ mod tests {
         assert!(matches!(result, Err(MenuErr::Eof)));
         let (_, _, result) = run(vec![ScriptItem::Interrupted]);
         assert!(matches!(result, Err(MenuErr::Interrupted)));
+    }
+
+    /// P44: escape, EOF and Ctrl+C at the hold after a refusal
+    /// propagate exactly as they do at the pick prompt itself; only an
+    /// answered line proceeds.
+    #[test]
+    fn hold_outcomes_propagate_like_the_main_read() {
+        let run = |replies: Vec<ScriptItem>| {
+            let mut rec = RecordingOut::default();
+            let mut reader = ScriptedReader::new(replies);
+            let current = Value::Str("a".to_string());
+            let w = world("", "1.5.0", false, false, None);
+            let mut io = Io {
+                out: &mut rec,
+                reader: &mut reader,
+            };
+            pick_list("t", &["a", "b"], Some(&current), &mut io, &w)
+        };
+        let held = |second: ScriptItem| run(vec![ScriptItem::Line("abc".to_string()), second]);
+        assert!(
+            matches!(held(ScriptItem::Escape), Err(MenuErr::GoBack)),
+            "escape at the hold backs out"
+        );
+        assert!(
+            matches!(held(ScriptItem::Eof), Err(MenuErr::Eof)),
+            "EOF at the hold propagates"
+        );
+        assert!(
+            matches!(held(ScriptItem::Interrupted), Err(MenuErr::Interrupted)),
+            "Ctrl+C at the hold propagates"
+        );
+        assert_eq!(
+            held(ScriptItem::Line(String::new())).unwrap(),
+            None,
+            "enter at the hold proceeds"
+        );
     }
 
     #[test]

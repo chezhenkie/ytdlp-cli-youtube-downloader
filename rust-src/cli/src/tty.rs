@@ -429,8 +429,11 @@ impl LineEdit {
     }
 
     pub fn back(&mut self, out: &mut dyn Out) {
-        if self.buf.pop().is_some() {
-            out.write("\x08 \x08");
+        if let Some(ch) = self.buf.pop() {
+            // erase by display width: a wide character echoed two cells,
+            // so one `\x08 \x08` cell pass leaves residue behind (P44)
+            let cells = dwidth(&ch.to_string());
+            out.write(&"\x08 \x08".repeat(cells as usize));
             out.flush();
         }
     }
@@ -703,9 +706,10 @@ impl Reader for TtyReader {
 
 /// Wait for enter without printing a prompt (python `hold`): the menu
 /// repaint wipes anything that does not hold, so a caller with
-/// something to say prints it and then holds.
-pub fn hold(out: &mut dyn Out, reader: &mut dyn Reader) {
-    let _ = reader.read_line("", None, out);
+/// something to say prints it and then holds. The read outcome is the
+/// caller's to handle, as at every other read (P44).
+pub fn hold(out: &mut dyn Out, reader: &mut dyn Reader) -> ReadOutcome {
+    reader.read_line("", None, out)
 }
 
 // ------------------------------------------------------- posix raw mode
@@ -1768,6 +1772,47 @@ mod tests {
         let text = out.text();
         assert!(text.contains("\r\x1b[K> https://b.example"));
         assert!(text.contains("\x08 \x08"));
+    }
+
+    /// P44: backspace erases by display width, so a wide character
+    /// takes two erase cells and an ASCII character still takes one.
+    #[test]
+    fn backspace_erases_by_display_width() {
+        let h = History::new();
+        let mut out = RecordingOut::default();
+        let mut ed = LineEdit::new("> ", &h);
+        ed.add('x', &mut out);
+        ed.add('\u{4e00}', &mut out);
+        ed.back(&mut out);
+        assert_eq!(ed.text(), "x");
+        assert_eq!(
+            out.writes().last().unwrap(),
+            "\x08 \x08\x08 \x08",
+            "a wide char erases two cells"
+        );
+        ed.back(&mut out);
+        assert_eq!(ed.text(), "");
+        assert_eq!(out.writes().last().unwrap(), "\x08 \x08");
+        let writes = out.writes().len();
+        ed.back(&mut out);
+        assert_eq!(out.writes().len(), writes, "an empty line erases nothing");
+    }
+
+    /// P44: hold hands its read outcome back instead of discarding it.
+    #[test]
+    fn hold_returns_the_read_outcome() {
+        let mut out = RecordingOut::default();
+        let mut reader = ScriptedReader::new(vec![ScriptItem::Escape]);
+        assert_eq!(hold(&mut out, &mut reader), ReadOutcome::Escape);
+        let mut reader = ScriptedReader::new(vec![ScriptItem::Eof]);
+        assert_eq!(hold(&mut out, &mut reader), ReadOutcome::Eof);
+        let mut reader = ScriptedReader::new(vec![ScriptItem::Interrupted]);
+        assert_eq!(hold(&mut out, &mut reader), ReadOutcome::Interrupted);
+        let mut reader = ScriptedReader::new(vec![ScriptItem::Line("x".to_string())]);
+        assert_eq!(
+            hold(&mut out, &mut reader),
+            ReadOutcome::Line("x".to_string())
+        );
     }
 
     #[test]
