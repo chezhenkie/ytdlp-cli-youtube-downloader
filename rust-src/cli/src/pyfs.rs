@@ -88,21 +88,44 @@ pub fn mkdtemp(prefix: &str, dir: &str) -> io::Result<String> {
 }
 
 /// `shutil.rmtree(path, ignore_errors=True)`: best effort, every error
-/// swallowed, symlinks unlinked rather than followed.
+/// swallowed, symlinks unlinked rather than followed. The walk is an
+/// explicit stack over the real `PathBuf` entries (P51): no recursion
+/// depth limit from the tree depth, and a name that is not valid UTF-8
+/// is walked as itself instead of a lossy stand-in.
 pub fn rmtree_quiet(path: &str) {
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
+    let root = std::path::Path::new(path);
+    let Ok(meta) = std::fs::symlink_metadata(root) else {
         return;
     };
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(root);
         return;
     }
-    if let Ok(entries) = std::fs::read_dir(path) {
+    let mut stack = vec![root.to_path_buf()];
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    while let Some(dir) = stack.pop() {
+        dirs.push(dir.clone());
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
-            rmtree_quiet(&entry.path().to_string_lossy());
+            let entry_path = entry.path();
+            match std::fs::symlink_metadata(&entry_path) {
+                Ok(entry_meta) if entry_meta.is_dir() && !entry_meta.file_type().is_symlink() => {
+                    stack.push(entry_path);
+                }
+                Ok(_) => {
+                    let _ = std::fs::remove_file(&entry_path);
+                }
+                Err(_) => {}
+            }
         }
     }
-    let _ = std::fs::remove_dir(path);
+    // preorder collected ancestors before descendants: reverse removes
+    // every directory only after its contents are gone
+    for dir in dirs.iter().rev() {
+        let _ = std::fs::remove_dir(dir);
+    }
 }
 
 /// `os.chmod(target, 0o755)`, which python only calls when
@@ -211,6 +234,51 @@ mod tests {
         // a second pass and a missing path are both no-ops
         rmtree_quiet(&dir);
         rmtree_quiet(&format!("{dir}/gone"));
+    }
+
+    /// P51: the walk is iterative over real paths - a tree nested past
+    /// recursion comfort, a symlink inside it and a non-UTF-8 file name
+    /// all come away, and the symlink target outside the tree stays.
+    #[cfg(unix)]
+    #[test]
+    fn rmtree_quiet_walks_deep_trees_and_real_paths() {
+        use std::os::unix::ffi::OsStringExt;
+        // a deep chain, built iteratively
+        let deep = scratch("rmtree-deep");
+        let mut cur = std::path::PathBuf::from(&deep);
+        for _ in 0..400 {
+            cur.push("a");
+            std::fs::create_dir(&cur).unwrap();
+        }
+        std::fs::write(cur.join("leaf"), b"x").unwrap();
+        rmtree_quiet(&deep);
+        assert!(
+            !std::path::Path::new(&deep).exists(),
+            "deep tree removed in full"
+        );
+
+        // a symlink inside the tree unlinks without following, and a
+        // non-UTF-8 name is walked as itself
+        let dir = scratch("rmtree-real");
+        let outside = scratch("rmtree-outside");
+        let keep = format!("{outside}/keep");
+        std::fs::write(&keep, b"keep me").unwrap();
+        std::os::unix::fs::symlink(&outside, format!("{dir}/link")).unwrap();
+        let mut bad_bytes = format!("{dir}/bad-").into_bytes();
+        bad_bytes.push(0xff);
+        let bad_name = std::ffi::OsString::from_vec(bad_bytes);
+        std::fs::write(&bad_name, b"x").unwrap();
+        rmtree_quiet(&dir);
+        assert!(
+            !std::path::Path::new(&dir).exists(),
+            "tree with link and bad name removed"
+        );
+        assert_eq!(
+            std::fs::read(&keep).unwrap(),
+            b"keep me",
+            "link target untouched"
+        );
+        std::fs::remove_dir_all(&outside).unwrap();
     }
 
     #[test]
