@@ -102,8 +102,28 @@ env:
   INNOSETUP_SHA256: 4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0
 
 jobs:
+  rust-gate:
+    name: require a green rust run for this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: a completed successful rust run exists for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/rust.yml/runs?head_sha=${GITHUB_SHA}&per_page=20" --jq '[.workflow_runs[] | select(.status == "completed" and .conclusion == "success")] | length')
+          if [ "$runs" -lt 1 ]; then
+            echo "no completed successful rust run for $GITHUB_SHA - refusing to assemble bundles from an unproven commit"
+            exit 1
+          fi
+          echo "green rust run found for $GITHUB_SHA ($runs)"
   windows-bundle:
     name: windows bundle + setup
+    needs: rust-gate
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -323,6 +343,7 @@ jobs:
 
   windows-arm64-bundle:
     name: windows arm64 bundle
+    needs: rust-gate
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
@@ -447,6 +468,7 @@ jobs:
 
   linux-bundle:
     name: linux bundle
+    needs: rust-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -559,6 +581,7 @@ jobs:
 
   linux-arm64-bundle:
     name: linux arm64 bundle
+    needs: rust-gate
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -671,6 +694,7 @@ jobs:
 
   linux-musl-bundle:
     name: linux musl (alpine) bundle
+    needs: rust-gate
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -754,6 +778,7 @@ jobs:
 
   linux-arm64-musl-bundle:
     name: linux arm64 musl bundle
+    needs: rust-gate
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -837,6 +862,7 @@ jobs:
 
   macos-pkg:
     name: macos pkg
+    needs: rust-gate
     runs-on: macos-15
     timeout-minutes: 30
     steps:
