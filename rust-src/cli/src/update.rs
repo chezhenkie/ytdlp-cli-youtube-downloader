@@ -271,6 +271,16 @@ fn install_cli_with(
     replace: &mut dyn FnMut(&str, &str) -> std::io::Result<()>,
 ) -> (bool, String) {
     let target = ctx.self_path.to_string();
+    // P60: an empty self path (a failed canonicalization upstream)
+    // refuses here, before the staged selftest gate runs and before
+    // any rename is attempted onto "".
+    if target.is_empty() {
+        pyfs::remove_quiet(staged);
+        return (
+            false,
+            "could not determine the running image path".to_string(),
+        );
+    }
     let selftest = (ctx.selftest)(staged);
     if selftest != 0 {
         pyfs::remove_quiet(staged);
@@ -1926,6 +1936,60 @@ mod tests {
         // no verified placement: the next start keeps the only image left
         remove_previous_image(&target);
         assert_eq!(std::fs::read(&old).unwrap(), b"the running image");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// P60: an empty self path answers the named error before the
+    /// staged selftest gate runs, with no rename attempted.
+    #[test]
+    fn an_empty_self_path_is_refused_before_the_gate() {
+        let dir = scratch("empty-self-path");
+        let staged = format!("{dir}/ytsumrizer.new");
+        std::fs::write(&staged, b"the new image").unwrap();
+        let mut http = FakeHttp::new();
+        let sink = tty::SharedOut::new(RecordingOut::default()).sink();
+        let mut rec = RecordingOut::default();
+        let mut reader = ScriptedReader::new(vec![]);
+        let mut probe = |_: &str| ("9.9.9".to_string(), 0);
+        let mut gated: Vec<String> = Vec::new();
+        let mut selftest = |binary: &str| {
+            gated.push(binary.to_string());
+            0
+        };
+        let mut call = |_: &str, _: &[String]| 0;
+        let mut now = || 0.0;
+        let mut which = |_: &str| None;
+        let replacements = std::cell::Cell::new(0);
+        let (ok, message) = {
+            let mut ctx = UpdateCtx {
+                platform: "linux",
+                arch: "x86_64",
+                self_path: "",
+                root: &dir,
+                is_windows: false,
+                use_color: false,
+                stdin_tty: true,
+                sink,
+                http: &mut http,
+                probe: &mut probe,
+                selftest: &mut selftest,
+                call: &mut call,
+                now: &mut now,
+                which: &mut which,
+                out: &mut rec,
+                reader: &mut reader,
+            };
+            let mut replace = |_: &str, _: &str| -> std::io::Result<()> {
+                replacements.set(replacements.get() + 1);
+                Ok(())
+            };
+            install_cli_with(&mut ctx, &staged, &mut replace)
+        };
+        assert!(!ok);
+        assert_eq!(message, "could not determine the running image path");
+        assert!(gated.is_empty(), "the staged selftest gate must not run");
+        assert_eq!(replacements.get(), 0, "no rename attempted");
+        assert!(!std::path::Path::new(&staged).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
