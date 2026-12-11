@@ -591,7 +591,7 @@ pub(super) fn section_partials(c: &mut Checker<'_>) {
     exec::drop_temp_dir(&gone, None, &wt);
     c.check(
         "drop_temp_dir tolerates a missing folder",
-        true,
+        !std::path::Path::new(&missing).exists(),
         &got_strs(&[&missing]),
     );
 
@@ -882,14 +882,33 @@ pub(super) fn section_menu(
     // blue line and the four key rows sit in that order above row 1, and
     // the copied grey rule closes the key block
     let rendered = ui::render_lines("9.9.9", &settings, &outdir, is_windows, false);
+    // literal expected rows (no renderer helper): the text and its
+    // padding to the box width, as pinned in ui.rs
+    let expected_header = format!(
+        "{}{}{}",
+        " ".repeat(11),
+        "press for direct download from clipboard:",
+        " ".repeat(12)
+    );
+    let expected_summary = format!(
+        "  s  press 's' for stripped summary/agent subtitle{}",
+        " ".repeat(14)
+    );
+    let expected_audio = format!("  a  press 'a' for audio only{}", " ".repeat(35));
+    let expected_video = format!("  v  press 'v' for video only{}", " ".repeat(35));
+    let expected_quick = format!(
+        "  0  press zero '0' for video and subtitles{}",
+        " ".repeat(21)
+    );
+    let expected_rule = "-".repeat((WIDTH + 2) as usize);
     let key_rows = match &rendered {
         Ok(lines) => {
-            lines.get(3) == Some(&ui::clipboard_header(false))
-                && lines.get(4) == Some(&ui::summary_row(false))
-                && lines.get(5) == Some(&ui::audio_row(false))
-                && lines.get(6) == Some(&ui::video_row(false))
-                && lines.get(7) == Some(&ui::quick_row(false))
-                && lines.get(8) == Some(&"-".repeat((WIDTH + 2) as usize))
+            lines.get(3) == Some(&expected_header)
+                && lines.get(4) == Some(&expected_summary)
+                && lines.get(5) == Some(&expected_audio)
+                && lines.get(6) == Some(&expected_video)
+                && lines.get(7) == Some(&expected_quick)
+                && lines.get(8) == Some(&expected_rule)
                 && lines
                     .get(9)
                     .is_some_and(|l| l.contains("  1  add multiple youtube urls"))
@@ -900,10 +919,10 @@ pub(super) fn section_menu(
         "key rows sit above row 1",
         key_rows,
         &got_strs(&[
-            ui::SUMMARY_ROW_TEXT,
-            ui::AUDIO_ROW_TEXT,
-            ui::VIDEO_ROW_TEXT,
-            ui::QUICK_ROW_TEXT,
+            "  s  press 's' for stripped summary/agent subtitle",
+            "  a  press 'a' for audio only",
+            "  v  press 'v' for video only",
+            "  0  press zero '0' for video and subtitles",
         ]),
     );
 
@@ -1200,15 +1219,27 @@ pub(super) fn section_langs(c: &mut Checker<'_>) {
         &format!("{}", langs.first().map(|l| l.chars().count()).unwrap_or(0)),
     );
     let reference: Vec<&str> = args::KNOWN_LANG_CODES.to_vec();
-    let whole = {
-        let mut flat: Vec<&str> = reference.clone();
-        flat.sort_unstable();
-        flat == words && words.len() == reference.len()
-    };
+    // literal expected codes, alphabetical: the whole reference list
+    let expected: Vec<&str> = vec![
+        "aa", "ab", "ae", "af", "ak", "am", "an", "ar", "as", "av", "ay", "az", "ba", "be", "bg",
+        "bh", "bi", "bm", "bn", "bo", "br", "bs", "ca", "ce", "ch", "co", "cr", "cs", "cu", "cv",
+        "cy", "da", "de", "dv", "dz", "ee", "el", "en", "eo", "es", "et", "eu", "fa", "ff", "fi",
+        "fil", "fj", "fo", "fr", "fy", "ga", "gd", "gl", "gn", "gu", "gv", "ha", "he", "hi", "ho",
+        "hr", "ht", "hu", "hy", "hz", "ia", "id", "ie", "ig", "ii", "ik", "in", "io", "is", "it",
+        "iu", "iw", "ja", "ji", "jv", "jw", "ka", "kg", "ki", "kj", "kk", "kl", "km", "kn", "ko",
+        "kr", "ks", "ku", "kv", "kw", "ky", "la", "lb", "lg", "li", "ln", "lo", "lt", "lu", "lv",
+        "mg", "mh", "mi", "mk", "ml", "mn", "mo", "mr", "ms", "mt", "my", "na", "nb", "nd", "ne",
+        "ng", "nl", "nn", "no", "nr", "nv", "ny", "oc", "oj", "om", "or", "os", "pa", "pi", "pl",
+        "ps", "pt", "qu", "rm", "rn", "ro", "ru", "rw", "sa", "sc", "sd", "se", "sg", "sh", "si",
+        "sk", "sl", "sm", "sn", "so", "sq", "sr", "ss", "st", "su", "sv", "sw", "ta", "te", "tg",
+        "th", "ti", "tk", "tl", "tn", "to", "tr", "ts", "tt", "tw", "ty", "ug", "uk", "ur", "uz",
+        "ve", "vi", "vo", "wa", "wo", "xh", "yi", "yo", "za", "zh", "zu",
+    ];
+    let whole = words == expected && words.len() == 191;
     c.check(
         "lang list is the whole reference, alphabetical",
         whole,
-        &got_strs(&["words"]),
+        &got_list(&words),
     );
     c.check(
         "lang list fits in ten lines",
@@ -1524,19 +1555,30 @@ pub(super) fn section_block(c: &mut Checker<'_>) {
         roomy,
         &bare_got(),
     );
-    let capture = CaptureOut::default();
-    {
-        let mut out = capture.clone();
-        out.write("  enter languages: ");
-        out.write("\n  x\n  x\n  x\n");
-        out.write("\x1b[4A");
-        let painted = capture.text();
-        c.check(
-            "block under input ends with the cursor back on the prompt",
-            painted.ends_with("\x1b[4A") && painted.matches('\n').count() == 4,
-            &bare_got(),
-        );
-    }
+    // a scripted item-7 session in the under-input world: the reader
+    // paints the ten-line language block under the prompt and steps back
+    // up eleven rows, then the two verdict lines repaint the block and
+    // the cursor steps back twelve rows onto the input row. The literals
+    // are that session's production output, not strings written here.
+    let mut capture = CaptureOut::default();
+    let mut reader = ScriptedReader::new(&["y", "8", ""]);
+    let mut io = make_io(&mut capture, &mut reader);
+    let world = menu_world("9.9.9", "", true, true, Some((120, 50)), None);
+    let mut s = config::defaults();
+    let _outcome = menu::act(
+        "7",
+        &mut s,
+        &mut io,
+        &world,
+        &mut no_download,
+        &mut no_update,
+    );
+    let painted = capture.text();
+    c.check(
+        "block under input ends with the cursor back on the prompt",
+        painted.contains("\x1b[11A") && painted.ends_with("\x1b[12A\n"),
+        &bare_got(),
+    );
     let tight = tty::block_under_input(&block, true, true, Some((120, 12)));
     c.check(
         "a block taller than the window falls back",
