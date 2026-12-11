@@ -2,7 +2,7 @@
 
 Status: in progress at Step 4. Frozen inputs: `audit/audit-ytsumrizer-code-v2.16.1.md` and `audit/audit-ytsumrizer-plan-v2.16.1.md` at 5cdb731. This record was opened mid-Step 4 from those inputs; new audits open it at Step 0 and write findings into it directly. Ticks land here per batch with the fix commit; the handoff and other documents point here instead of restating item state. At Step 5 every line stands ticked and the record becomes immutable.
 
-Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P52 (54 findings). Open: 34 accepted findings under 31 items (P53 on).
+Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P57 and P62 (60 findings). Open: 28 accepted findings under 25 items (P58 on).
 
 ## High (1)
 
@@ -75,16 +75,16 @@ Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 e
 - [x] F50 - `pyfs::replace` doc does not match the Windows implementation; embedded NUL truncates - recorded risk P50, not fixed by decision
 - [x] F51 - Recursive `rmtree_quiet` can overflow the stack and silently skip non-UTF8 names - fixed P51 bda7070
 - [x] F52 - Small/shim-level defects grouped by file - fixed P52 94f6099
-- [ ] F56 - The 100-run hygiene test passes when its stand-in is missing - open P53
-- [ ] F57 - Release-digest test silently passes with no artifacts - open P54
-- [ ] F58 - Selftest checks that compare code against itself, or assert constants - open P55
-- [ ] F59 - Most argv checks are presence/first-match only - open P56
-- [ ] F60 - Selftest fidelity gaps (mock gate, platform collapse, non-hermetic sections) - open P57
+- [x] F56 - The 100-run hygiene test passes when its stand-in is missing - fixed P53 328d299
+- [x] F57 - Release-digest test silently passes with no artifacts - fixed P54 705fcee
+- [x] F58 - Selftest checks that compare code against itself, or assert constants - fixed P55 98ad968
+- [x] F59 - Most argv checks are presence/first-match only - fixed P56 6ef4a6b
+- [x] F60 - Selftest fidelity gaps (mock gate, platform collapse, non-hermetic sections) - fixed P57 fc1fd74
 - [ ] F61 - "No settings are read" for `--mdconvert` is false at the seam - open P58
 - [ ] F62 - `which` memo caches misses for the whole session - open P59
 - [ ] F63 - Empty `self_path()` propagates unchecked - open P60
 - [x] F64 - Exit-code narrowing `rc as u8` - recorded risk P61, not fixed by decision
-- [ ] F65 - Fixture panics and debug prints bypass the FAIL report - open P62
+- [x] F65 - Fixture panics and debug prints bypass the FAIL report - fixed P62 fc1fd74
 - [ ] F66 - Dependency trust claim rests on upstream defaults - open P63
 - [ ] F76 - No `persist-credentials: false` on any checkout - open P64
 - [x] F77 - No signing step for shipped installers/binaries in either workflow - rejected: no signing step, as shipped and documented
