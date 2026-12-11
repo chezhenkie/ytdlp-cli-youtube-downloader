@@ -135,6 +135,33 @@ fn save(s: &Obj, world: &World) -> Result<(), MenuErr> {
         .map_err(|e| MenuErr::Io(e.to_string()))
 }
 
+/// A refused save as a warning message, never a menu exit (P42): the
+/// startup save and the loop saves retry on the next change, so a file
+/// that cannot be written yet (an invalid-UTF-8 settings file included)
+/// warns once per attempt and the menu stays open on the in-memory
+/// settings. The quit path keeps `save`'s refusal fatal: it is the last
+/// write of the session and its bye line claims the settings saved.
+fn save_warning(s: &Obj, world: &World) -> Option<String> {
+    match save(s, world) {
+        Ok(()) => None,
+        Err(MenuErr::Io(msg)) => Some(msg),
+        Err(e) => Some(format!("{e:?}")),
+    }
+}
+
+fn print_save_warning(io: &mut Io, world: &World, msg: &str) {
+    print_line(
+        io,
+        &c(
+            world.use_color,
+            A_AMBER,
+            &format!(
+                "  could not save settings: {msg} - changes will not persist until the file can be written"
+            ),
+        ),
+    );
+}
+
 fn read_line_or(io: &mut Io, prompt: &str, below: Option<&[String]>) -> Result<String, MenuErr> {
     match read(io, prompt, below) {
         ReadOutcome::Line(line) => Ok(line),
@@ -876,6 +903,7 @@ pub fn main_menu(
     let mut dirty = true;
     let mut results = false;
     let mut started = false;
+    let mut pending_save_warning: Option<String> = None;
     loop {
         if dirty {
             if world.use_color {
@@ -895,7 +923,12 @@ pub fn main_menu(
             // after the first paint, so the notice is not wiped by the clear
             started = true;
             quiet_check(s, io)?;
-            save(s, world)?;
+            // a refused startup save warns below instead of exiting
+            // before the first prompt (P42)
+            pending_save_warning = save_warning(s, world);
+        }
+        if let Some(msg) = pending_save_warning.take() {
+            print_save_warning(io, world, &msg);
         }
         match read_quick0(io, "> ", None) {
             ReadOutcome::Eof | ReadOutcome::Interrupted => {
@@ -931,7 +964,7 @@ pub fn main_menu(
                     print_lines(io, &ui::hint_lines(&outdir, world.use_color));
                     download(s, &url, io, DownloadMode::Full);
                     results = true;
-                    save(s, world)?;
+                    pending_save_warning = save_warning(s, world);
                     continue;
                 }
                 let repaint = match act(&choice, s, io, world, download, update) {
@@ -944,7 +977,9 @@ pub fn main_menu(
                 // already holds the menu with the last result lines under it
                 dirty = repaint;
                 results = !dirty;
-                save(s, world)?;
+                // printed after the next paint, so the repaint's clear
+                // cannot wipe the refusal before it is read (P42)
+                pending_save_warning = save_warning(s, world);
             }
         }
     }
@@ -1214,6 +1249,85 @@ mod tests {
         assert!(
             tmp.read().contains("\"auto_update\": false"),
             "quit saves the toggled value: {}",
+            tmp.read()
+        );
+    }
+
+    /// P42: an invalid-UTF-8 settings file refuses every save, yet the
+    /// menu opens on the loaded-or-default settings with the refusal
+    /// warned once at startup; a later toggle retries the save, warns
+    /// again on screen and stays in memory, and the retry lands once
+    /// the file can be written again.
+    #[test]
+    fn startup_save_refusal_warns_and_the_menu_stays_open() {
+        let tmp = TempConfig::new();
+        let path = tmp.config_path();
+        let seed: &[u8] = b"\xff\xfe not utf-8";
+        let run = |replies: Vec<ScriptItem>| {
+            std::fs::write(&path, seed).expect("seed");
+            let mut s = config::defaults();
+            let mut rec = RecordingOut::default();
+            let mut reader = ScriptedReader::new(replies);
+            let mut download =
+                |_s: &mut Obj, _url: &str, _io: &mut Io, _mode: DownloadMode| -> i32 { 0 };
+            let mut update = |_s: &mut Obj, _io: &mut Io| -> Result<(), MenuErr> { Ok(()) };
+            let mut quiet = |_s: &mut Obj, _io: &mut Io| Ok(());
+            let w = world(&path, "1.5.0", false, false, None);
+            let mut io = Io {
+                out: &mut rec,
+                reader: &mut reader,
+            };
+            let code =
+                main_menu(&mut s, &mut io, &w, &mut download, &mut update, &mut quiet).unwrap();
+            (code, s, rec.text())
+        };
+
+        // startup only: the menu opens, warns once, EOF exits clean
+        let (code, _s, text) = run(vec![ScriptItem::Eof]);
+        assert_eq!(code, 0);
+        assert!(text.contains("ytsumrizer  v1.5.0"), "menu painted: {text}");
+        assert_eq!(
+            text.matches("could not save settings:").count(),
+            1,
+            "{text}"
+        );
+        assert!(text.contains("settings file is not valid UTF-8"), "{text}");
+        assert_eq!(std::fs::read(&path).unwrap(), seed);
+
+        // a toggle retries the save, warns again after the repaint and
+        // holds the new value in memory; EOF at the prompt still exits 0
+        let (code, s, text) = run(vec![
+            ScriptItem::Line("9".to_string()),
+            ScriptItem::Line("y".to_string()),
+            ScriptItem::Eof,
+        ]);
+        assert_eq!(code, 0);
+        assert_eq!(
+            text.matches("could not save settings:").count(),
+            2,
+            "{text}"
+        );
+        assert_eq!(
+            config::get(&s, "info_field"),
+            Some(&Value::Bool(true)),
+            "the toggle landed in memory"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), seed, "the file is untouched");
+
+        // the retry itself: once the file is writable again the same
+        // save path lands the in-memory settings
+        let w = world(&path, "1.5.0", false, false, None);
+        assert!(
+            save_warning(&s, &w).is_some(),
+            "still refused on the bad file"
+        );
+        std::fs::write(&path, config::render_settings_file(&s)).expect("repair");
+        let mut changed = s.clone();
+        config::set(&mut changed, "info_field", Value::Bool(false));
+        assert_eq!(save_warning(&changed, &w), None, "the retry saves");
+        assert!(
+            tmp.read().contains("\"info_field\": false"),
+            "the retried save landed: {}",
             tmp.read()
         );
     }
