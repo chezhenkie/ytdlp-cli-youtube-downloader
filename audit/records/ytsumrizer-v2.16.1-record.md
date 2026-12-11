@@ -2,7 +2,7 @@
 
 Status: in progress at Step 4. Frozen inputs: `audit/audit-ytsumrizer-code-v2.16.1.md` and `audit/audit-ytsumrizer-plan-v2.16.1.md` at 5cdb731. This record was opened mid-Step 4 from those inputs; new audits open it at Step 0 and write findings into it directly. Ticks land here per batch with the fix commit; the handoff and other documents point here instead of restating item state. At Step 5 every line stands ticked and the record becomes immutable.
 
-Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P60, P62-P67, P69-P76 (76 findings). Open: 12 accepted findings under 9 items (P77 on).
+Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P60, P62-P67, P69-P76, P77-P82 (85 findings). Open: 3 accepted findings under 3 items (P83 on).
 
 ## High (1)
 
@@ -103,17 +103,17 @@ Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 e
 - [x] F90 - fake-ytdlp `-U` ignores copy/rename errors and prints success regardless; argv record breaks on newlines - fixed P74 4db24de
 - [x] F91 - `pe_imports.py` can PASS with zero imports - fixed P75 148e939
 - [x] F92 - Toolchain/Python pins are duplicated and already inconsistent - fixed P76 f11cd59+f6781f8+ac33dd4
-- [ ] C03 - FR-16 names the wrong OriginalFilename - open P77
-- [ ] C04 - `specsheet/03-native-decisions.md:60` carries two corrupted bytes - open P78
+- [x] C03 - FR-16 names the wrong OriginalFilename - fixed P77 fb41598
+- [x] C04 - `specsheet/03-native-decisions.md:60` carries two corrupted bytes - fixed P78 62710ad
 - [x] C06 - FR-7's "the only interruption is escape" is stale - fixed P29 a25794a
 - [x] C07 - The absolute work-folder removal guarantee repeats the F12 bypass - fixed P30 5ce9b67
-- [ ] C08 - FR-13's bundle enumeration predates the arm64 bundles - open P77
-- [ ] C09 - FR-9's fallback order omits the automatic-caption ranks - open P77
-- [ ] C10 - The spec's "no bare unwrap" gate is absolute in words and false in code - open P79
-- [ ] C11 - Two specsheet/02 details no longer match the tree - open P79
-- [ ] C12 - IF-7 describes a published-bytes re-open step that bundles.yml does not have - open P80
-- [ ] C13 - requirements.md pins every PE import check to Python 3.14 - open P81
-- [ ] C14 - README calls audit/ "the closed audit record" while this audit is open in it - open P82
+- [x] C08 - FR-13's bundle enumeration predates the arm64 bundles - fixed P77 fb41598
+- [x] C09 - FR-9's fallback order omits the automatic-caption ranks - fixed P77 fb41598
+- [x] C10 - The spec's "no bare unwrap" gate is absolute in words and false in code - fixed P79 9e3e59e
+- [x] C11 - Two specsheet/02 details no longer match the tree - fixed P79 9e3e59e
+- [x] C12 - IF-7 describes a published-bytes re-open step that bundles.yml does not have - fixed P80 8276293
+- [x] C13 - requirements.md pins every PE import check to Python 3.14 - fixed P81 0bc4b04
+- [x] C14 - README calls audit/ "the closed audit record" while this audit is open in it - fixed P82 8d695c1
 
 ## Note (5)
 
