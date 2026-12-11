@@ -2,7 +2,7 @@
 
 Status: in progress at Step 4. Frozen inputs: `audit/audit-ytsumrizer-code-v2.16.1.md` and `audit/audit-ytsumrizer-plan-v2.16.1.md` at 5cdb731. This record was opened mid-Step 4 from those inputs; new audits open it at Step 0 and write findings into it directly. Ticks land here per batch with the fix commit; the handoff and other documents point here instead of restating item state. At Step 5 every line stands ticked and the record becomes immutable.
 
-Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P60 and P62-P63 (64 findings). Open: 24 accepted findings under 21 items (P64 on).
+Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P60, P62-P67, P69-P76 (76 findings). Open: 12 accepted findings under 9 items (P77 on).
 
 ## High (1)
 
@@ -86,23 +86,23 @@ Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 e
 - [x] F64 - Exit-code narrowing `rc as u8` - recorded risk P61, not fixed by decision
 - [x] F65 - Fixture panics and debug prints bypass the FAIL report - fixed P62 fc1fd74
 - [x] F66 - Dependency trust claim rests on upstream defaults - fixed P63 fa49d53
-- [ ] F76 - No `persist-credentials: false` on any checkout - open P64
+- [x] F76 - No `persist-credentials: false` on any checkout - fixed P64 f47e191
 - [x] F77 - No signing step for shipped installers/binaries in either workflow - rejected: no signing step, as shipped and documented
 - [x] F78 - Windows-x64 bundle proof never PE-checks the bundled CLI - fixed P21 097a4dc
-- [ ] F79 - Linux glibc floor is unchecked and the runner floats - open P65
-- [ ] F80 - Bundle jobs never run fmt/clippy/tests, and dispatch can target any ref - open P66
-- [ ] F81 - Musl staticness is proven only for the CLI - open P67
+- [x] F79 - Linux glibc floor is unchecked and the runner floats - fixed P65 427a8b2
+- [x] F80 - Bundle jobs never run fmt/clippy/tests, and dispatch can target any ref - fixed P66 cba8931
+- [x] F81 - Musl staticness is proven only for the CLI - fixed P67 f1824a7
 - [x] F82 - fake-ytdlp has no path/size confinement (never shipped precondition) - rejected: the fake is a test harness whose env-chosen paths are its feature; it is never shipped (every bundle builds `-p ytsumrizer`, verified in the audit), and confining it would fight the tests that drive it through those variables
 - [x] F83 - `install.sh` final link replaces unconditionally, against its header claim - recorded risk P68, not fixed by decision
 - [x] F84 - The literal `186 checks, 0 failed` is hardcoded in seven bundle proofs - fixed P13 28abfe4
-- [ ] F85 - Reinstall swap in `install.sh` is not atomic and its staging has no trap cleanup - open P69
-- [ ] F86 - `install.sh` input hygiene and stale strings - open P70
-- [ ] F87 - macOS uninstaller deletes the link path without an ownership test - open P71
-- [ ] F88 - Windows uninstall deletes settings with the tree, unwarned - open P72
-- [ ] F89 - Installer PATH handling: `REG_EXPAND_SZ` rewrite and expand-var duplicates unhandled - open P73
-- [ ] F90 - fake-ytdlp `-U` ignores copy/rename errors and prints success regardless; argv record breaks on newlines - open P74
-- [ ] F91 - `pe_imports.py` can PASS with zero imports - open P75
-- [ ] F92 - Toolchain/Python pins are duplicated and already inconsistent - open P76
+- [x] F85 - Reinstall swap in `install.sh` is not atomic and its staging has no trap cleanup - fixed P69 dc90b1d
+- [x] F86 - `install.sh` input hygiene and stale strings - fixed P70 4b8012a
+- [x] F87 - macOS uninstaller deletes the link path without an ownership test - fixed P71 e3fab3d
+- [x] F88 - Windows uninstall deletes settings with the tree, unwarned - fixed P72 de3ecb8
+- [x] F89 - Installer PATH handling: `REG_EXPAND_SZ` rewrite and expand-var duplicates unhandled - fixed P73 11a7e49
+- [x] F90 - fake-ytdlp `-U` ignores copy/rename errors and prints success regardless; argv record breaks on newlines - fixed P74 4db24de
+- [x] F91 - `pe_imports.py` can PASS with zero imports - fixed P75 148e939
+- [x] F92 - Toolchain/Python pins are duplicated and already inconsistent - fixed P76 f11cd59+f6781f8
 - [ ] C03 - FR-16 names the wrong OriginalFilename - open P77
 - [ ] C04 - `specsheet/03-native-decisions.md:60` carries two corrupted bytes - open P78
 - [x] C06 - FR-7's "the only interruption is escape" is stale - fixed P29 a25794a
