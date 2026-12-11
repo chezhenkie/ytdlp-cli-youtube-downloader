@@ -5,8 +5,8 @@
 //!
 //! The settings object is modelled as an ordered JSON object, mirroring
 //! the python dict: user files may carry any value on any key, and the
-//! coercion below is the one place raw values are validated before they
-//! reach int()/argv/renders.
+//! coercion below validates the vocabulary values before they reach
+//! int()/argv/renders.
 
 use crate::pytext::py_repr_str;
 use crate::settings_json;
@@ -101,21 +101,20 @@ pub fn srt_mode(v: Option<&Value>) -> &'static str {
     }
 }
 
-/// Python `%r` for the values the defaults carry (int and plain string;
-/// the bool/null/float arms are spelled out for completeness - none of
-/// the coerced keys has such a default, and no default string contains a
-/// quote or backslash that would need escaping). `pub(crate)`: the
-/// packaged selftest renders the same `got` reprs on failure.
+/// Python `%r` for a settings value: strings per CPython `repr()`
+/// (quote choice plus backslash and quote escaping, via
+/// `py_repr_str`), scalars with their exact spelling, containers
+/// rendered recursively through `py_str`. `pub(crate)`: the packaged
+/// selftest renders the same `got` reprs on failure.
 pub(crate) fn py_repr(v: &Value) -> String {
     match v {
-        Value::Str(s) => format!("'{s}'"),
+        Value::Str(s) => py_repr_str(s),
         Value::Int(n) => n.to_string(),
         Value::Bool(true) => "True".to_string(),
         Value::Bool(false) => "False".to_string(),
         Value::Null => "None".to_string(),
         Value::Float(x) => py_float_repr(*x),
-        Value::Arr(_) => "[]".to_string(),
-        Value::Obj(_) => "{}".to_string(),
+        Value::Arr(_) | Value::Obj(_) => py_str(v),
     }
 }
 
@@ -290,9 +289,12 @@ fn is_quality(q: &str) -> bool {
 }
 
 /// Audit F1/F2: settings.json is user-editable and its values flow raw
-/// into int() and yt-dlp argv. Coerce at this one boundary so a mistyped
-/// value can never raise and never reaches argv unvalidated. In memory
-/// only - the file is never rewritten (user settings are theirs).
+/// into int() and yt-dlp argv. The load and menu vocabularies own the
+/// coercion done here, so a mistyped vocabulary value never raises and
+/// never reaches argv unvalidated. The argv builders refuse type-unsafe
+/// shapes themselves and leave string values to yt-dlp's visible
+/// refusal. In memory only - the file is never rewritten (user settings
+/// are theirs).
 /// Returns the note lines, in python's order.
 pub fn coerce_settings(s: &mut Obj) -> Vec<String> {
     let d = defaults();
@@ -643,6 +645,22 @@ mod tests {
 
     fn to_map(s: &Obj) -> HashMap<String, Value> {
         s.iter().cloned().collect()
+    }
+
+    #[test]
+    fn py_repr_renders_containers_recursively_and_escapes_strings() {
+        assert_eq!(
+            py_repr(&Value::Arr(vec![Value::Int(1), Value::Str("a".to_string())])),
+            "[1, 'a']"
+        );
+        assert_eq!(
+            py_repr(&Value::Obj(vec![("k".to_string(), Value::Int(1))])),
+            "{'k': 1}"
+        );
+        // CPython repr: the backslash is escaped, and a lone single
+        // quote switches the quoting to double quotes.
+        assert_eq!(py_repr(&Value::Str("a'b\\c".to_string())), "\"a'b\\\\c\"");
+        assert_eq!(py_repr(&Value::Str("plain".to_string())), "'plain'");
     }
 
     /// FR-20: the stored mode name is canonicalized before any consumer

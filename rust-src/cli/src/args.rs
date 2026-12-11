@@ -287,11 +287,9 @@ fn height_clause(s: &Obj) -> Result<String, ShapeKind> {
 }
 
 /// `int(s.get("playlist_max_items") or 0)`: falsy and absent read as 0,
-/// ints pass, strings go through python's `int()` (a non-numeric string
-/// is the ValueError shape). Bool and float shapes are refused rather
-/// than mirrored - a loaded settings object always carries the coerced
-/// int (recorded in the phase-5 port notes). `menu_items` reuses this
-/// for the playlist row.
+/// ints pass, bools read as 1 or 0, strings go through python's `int()`
+/// (a non-numeric string is the ValueError shape). Float and container
+/// shapes are refused. `menu_items` reuses this for the playlist row.
 pub(crate) fn playlist_max_items(s: &Obj) -> Result<i64, ShapeKind> {
     let Some(v) = config::get(s, "playlist_max_items") else {
         return Ok(0);

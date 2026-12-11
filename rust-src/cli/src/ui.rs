@@ -1,8 +1,8 @@
 //! User interface, pure half (specsheet section 4, layer 7; FR-2, FR-12,
 //! audit F10): menu rows, path shortening, the subtitle language block
-//! and batch rows. The stateful UI (menu_items, render, act) lands with
-//! its phase; the row builders here are pure and column-width correct so
-//! the differential harness can drive them with and without color.
+//! and batch rows. The row builders here are pure and column-width
+//! correct so the differential harness can drive them with and without
+//! color.
 
 use crate::args::{KNOWN_LANG_CODES, clean_url, playlist_max_items};
 use crate::config::{self, Obj, Value};
@@ -230,17 +230,6 @@ pub fn onoff(flag: Option<&Value>) -> String {
     } else {
         "off".to_string()
     }
-}
-
-/// `menu_summary(s)`: the one-line download summary (phase 7 shows it).
-pub fn menu_summary(s: &Obj) -> Result<String, ShapeKind> {
-    let container = required(s, "video_container")?;
-    let res = required(s, "video_resolution")?;
-    Ok(format!(
-        "{} {}p",
-        config::py_str(container),
-        config::py_str(res)
-    ))
 }
 
 /// A key the loaded settings always carries; missing is python's
