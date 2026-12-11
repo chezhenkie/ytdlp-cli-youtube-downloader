@@ -258,7 +258,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn rmtree_quiet_walks_deep_trees_and_real_paths() {
-        use std::os::unix::ffi::OsStringExt;
         // a deep chain, built iteratively
         let deep = scratch("rmtree-deep");
         let mut cur = std::path::PathBuf::from(&deep);
@@ -273,21 +272,26 @@ mod tests {
             "deep tree removed in full"
         );
 
-        // a symlink inside the tree unlinks without following, and a
-        // non-UTF-8 name is walked as itself
+        // a symlink inside the tree unlinks without following; on
+        // Linux a non-UTF-8 name joins it and is walked as itself
+        // (macOS filesystems reject arbitrary name bytes at creation)
         let dir = scratch("rmtree-real");
         let outside = scratch("rmtree-outside");
         let keep = format!("{outside}/keep");
         std::fs::write(&keep, b"keep me").unwrap();
         std::os::unix::fs::symlink(&outside, format!("{dir}/link")).unwrap();
-        let mut bad_bytes = format!("{dir}/bad-").into_bytes();
-        bad_bytes.push(0xff);
-        let bad_name = std::ffi::OsString::from_vec(bad_bytes);
-        std::fs::write(&bad_name, b"x").unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let mut bad_bytes = format!("{dir}/bad-").into_bytes();
+            bad_bytes.push(0xff);
+            let bad_name = std::ffi::OsString::from_vec(bad_bytes);
+            std::fs::write(&bad_name, b"x").unwrap();
+        }
         rmtree_quiet(&dir);
         assert!(
             !std::path::Path::new(&dir).exists(),
-            "tree with link and bad name removed"
+            "tree with link removed"
         );
         assert_eq!(
             std::fs::read(&keep).unwrap(),
