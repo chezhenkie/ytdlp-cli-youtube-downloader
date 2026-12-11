@@ -2,7 +2,7 @@
 
 Status: in progress at Step 4. Frozen inputs: `audit/audit-ytsumrizer-code-v2.16.1.md` and `audit/audit-ytsumrizer-plan-v2.16.1.md` at 5cdb731. This record was opened mid-Step 4 from those inputs; new audits open it at Step 0 and write findings into it directly. Ticks land here per batch with the fix commit; the handoff and other documents point here instead of restating item state. At Step 5 every line stands ticked and the record becomes immutable.
 
-Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P60, P62-P67, P69-P76, P77-P82 (85 findings). Open: 3 accepted findings under 3 items (P83 on).
+Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P60, P62-P67, P69-P76, P77-P82, P83-P85 (88 findings). Open: 0 accepted findings under 0 items (Step 4 execution complete).
 
 ## High (1)
 
@@ -118,7 +118,7 @@ Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 e
 ## Note (5)
 
 - [x] F18 - Dead/test-only surfaces in shipped code; real process layer untested in-file - rejected: `drop_temp_dir` and `rename_descriptions` are consumed by the packaged selftest (`sections.rs:510,572`), so they are not dead; `interrupt_scope` is load-bearing RAII by the finding's own text; the untested-real-process-layer residue is governed by the accepted selftest items P55-P57 and P62
-- [ ] F38 - Stale phase headers, placeholder reprs, and a dead consumer-less row - open P83
-- [ ] F53 - Generated tables and archive fixture builders - open P84
-- [ ] F67 - Stale docs and duplicated helpers in this component - open P85
+- [x] F38 - Stale phase headers, placeholder reprs, and a dead consumer-less row - fixed P83 bfae22b+e516255
+- [x] F53 - Generated tables and archive fixture builders - fixed P84 c0b526c
+- [x] F67 - Stale docs and duplicated helpers in this component - fixed P85 c6b011d+2ffc0e2
 - [x] F93 - Orphan asset and comment-only build claims - rejected: `icon.svg` is the documented source asset for `icon.ico` (`build.rs:4,25`); its producing step is the drawing of the `.ico`, not a workflow
