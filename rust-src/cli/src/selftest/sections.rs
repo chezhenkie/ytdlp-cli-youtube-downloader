@@ -124,6 +124,12 @@ pub(super) fn section_subs(c: &mut Checker<'_>) {
     let _ = &c;
 }
 
+/// Exact expected argv (P56): literal tokens, with the host-derived
+/// home/temp output paths substituted by the caller.
+fn argv_exact(tokens: &[&str]) -> Vec<String> {
+    tokens.iter().map(|t| t.to_string()).collect()
+}
+
 pub(super) fn section_args(c: &mut Checker<'_>, root: &str, config_path: &str, auto: Option<&str>) {
     let settings = loaded_settings(config_path);
     let d = config::defaults();
@@ -141,36 +147,45 @@ pub(super) fn section_args(c: &mut Checker<'_>, root: &str, config_path: &str, a
     // the defaults run: 1080p, mp4, playlist off (python builds this
     // block from `d` BEFORE the container mutation)
     let a = argv_of(c, &d, url, ff_dir(), root, auto);
-    c.check(
-        "video1080 fmt",
-        a_index(&a, "-f").map(String::as_str) == Some("bv*[height<=1080]+ba/b"),
-        &got_list(&a),
+    // exact argv (P56): the full expected slice for each representative
+    // run, copied from the production output. Only the home/temp output
+    // paths are host-derived, taken from the same resolver answer the
+    // run itself used; duplicated or reordered flags fail these checks.
+    let outdir = resolve::resolve_outdir(&d, auto, root).unwrap_or_default();
+    let home = format!("home:{outdir}");
+    let temp = format!(
+        "temp:{}",
+        resolve::py_path_join(&outdir, resolve::TEMP_DIR_NAME)
     );
-    c.check(
-        "video1080 merge mp4",
-        a_index(&a, "--merge-output-format").map(String::as_str) == Some("mp4"),
-        &got_list(&a),
-    );
+    let expected_full = argv_exact(&[
+        "-o",
+        "%(title)s.%(ext)s",
+        "-P",
+        home.as_str(),
+        "-P",
+        temp.as_str(),
+        "--retries",
+        "5",
+        "-f",
+        "bv*[height<=1080]+ba/b",
+        "--merge-output-format",
+        "mp4",
+        "--ffmpeg-location",
+        "FFMPEG_DIR_SENTINEL",
+        "--no-playlist",
+        "--newline",
+        url,
+    ]);
+    c.check("video1080 fmt", a == expected_full, &got_list(&a));
+    c.check("video1080 merge mp4", a == expected_full, &got_list(&a));
     c.check(
         "output template carries ext",
-        a_index(&a, "-o").map(String::as_str) == Some("%(title)s.%(ext)s"),
+        a == expected_full,
         &got_list(&a),
     );
-    c.check(
-        "no-playlist default",
-        a_contains(&a, "--no-playlist"),
-        &got_list(&a),
-    );
-    c.check(
-        "ffmpeg location passed",
-        a_contains(&a, "--ffmpeg-location"),
-        &got_list(&a),
-    );
-    c.check(
-        "url last",
-        a.last().map(String::as_str) == Some(url),
-        &got_list(&a),
-    );
+    c.check("no-playlist default", a == expected_full, &got_list(&a));
+    c.check("ffmpeg location passed", a == expected_full, &got_list(&a));
+    c.check("url last", a == expected_full, &got_list(&a));
 
     // best resolution
     config::set(&mut tmp, "video_resolution", Value::Str("best".to_string()));
@@ -194,30 +209,85 @@ pub(super) fn section_args(c: &mut Checker<'_>, root: &str, config_path: &str, a
     // audio only
     config::set(&mut tmp, "run_mode", Value::Str("audio only".to_string()));
     let a = argv_of(c, &tmp, url, ff_dir(), root, auto);
-    let audio_extract =
-        a_contains(&a, "-x") && a_index(&a, "--audio-format").map(String::as_str) == Some("mp3");
-    c.check("audio extract", audio_extract, &got_list(&a));
-    c.check(
-        "audio quality",
-        a_index(&a, "--audio-quality").map(String::as_str) == Some("0"),
-        &got_list(&a),
-    );
+    let expected_audio = argv_exact(&[
+        "-o",
+        "%(title)s.%(ext)s",
+        "-P",
+        home.as_str(),
+        "-P",
+        temp.as_str(),
+        "--retries",
+        "5",
+        "-f",
+        "bestaudio/best",
+        "-x",
+        "--audio-format",
+        "mp3",
+        "--audio-quality",
+        "0",
+        "--ffmpeg-location",
+        "FFMPEG_DIR_SENTINEL",
+        "--no-playlist",
+        "--newline",
+        url,
+    ]);
+    c.check("audio extract", a == expected_audio, &got_list(&a));
+    c.check("audio quality", a == expected_audio, &got_list(&a));
 
     // no ffmpeg: audio only falls back to bestaudio, no extract flag
     let a = argv_of(c, &tmp, url, None, root, auto);
-    let no_ff = a_index(&a, "-f").map(String::as_str) == Some("bestaudio") && !a_contains(&a, "-x");
-    c.check("no ffmpeg -> bestaudio", no_ff, &got_list(&a));
-    c.check("no ffmpeg -> no -x", !a_contains(&a, "-x"), &got_list(&a));
+    let expected_audio_no_ff = argv_exact(&[
+        "-o",
+        "%(title)s.%(ext)s",
+        "-P",
+        home.as_str(),
+        "-P",
+        temp.as_str(),
+        "--retries",
+        "5",
+        "-f",
+        "bestaudio",
+        "--no-playlist",
+        "--newline",
+        url,
+    ]);
+    c.check(
+        "no ffmpeg -> bestaudio",
+        a == expected_audio_no_ff,
+        &got_list(&a),
+    );
+    c.check(
+        "no ffmpeg -> no -x",
+        a == expected_audio_no_ff,
+        &got_list(&a),
+    );
 
     // no ffmpeg: video sticks to format b and carries no location
     config::set(&mut tmp, "run_mode", Value::Str("video".to_string()));
     let a = argv_of(c, &tmp, url, None, root, auto);
-    let video_no_ff =
-        a_index(&a, "-f").map(String::as_str) == Some("b") && !a_contains(&a, "--ffmpeg-location");
-    c.check("no ffmpeg video -> -f b", video_no_ff, &got_list(&a));
+    let expected_video_no_ff = argv_exact(&[
+        "-o",
+        "%(title)s.%(ext)s",
+        "-P",
+        home.as_str(),
+        "-P",
+        temp.as_str(),
+        "--retries",
+        "5",
+        "-f",
+        "b",
+        "--no-playlist",
+        "--newline",
+        url,
+    ]);
+    c.check(
+        "no ffmpeg video -> -f b",
+        a == expected_video_no_ff,
+        &got_list(&a),
+    );
     c.check(
         "no ffmpeg -> no ffmpeg-location",
-        !a_contains(&a, "--ffmpeg-location"),
+        a == expected_video_no_ff,
         &got_list(&a),
     );
 
@@ -228,28 +298,52 @@ pub(super) fn section_args(c: &mut Checker<'_>, root: &str, config_path: &str, a
         Value::Str("video no audio".to_string()),
     );
     let a = argv_of(c, &tmp, url, None, root, auto);
-    let vna = a_index(&a, "-f").map(String::as_str) == Some("bv*[height<=720]")
-        && !a_contains(&a, "--merge-output-format")
-        && !a_contains(&a, "-x");
-    c.check("video no audio 720 fmt", vna, &got_list(&a));
-    c.check(
-        "video no audio no merge",
-        !a_contains(&a, "--merge-output-format"),
-        &got_list(&a),
-    );
-    c.check("video no audio no -x", !a_contains(&a, "-x"), &got_list(&a));
+    let expected_vna = argv_exact(&[
+        "-o",
+        "%(title)s.%(ext)s",
+        "-P",
+        home.as_str(),
+        "-P",
+        temp.as_str(),
+        "--retries",
+        "5",
+        "-f",
+        "bv*[height<=720]",
+        "--no-playlist",
+        "--newline",
+        url,
+    ]);
+    c.check("video no audio 720 fmt", a == expected_vna, &got_list(&a));
+    c.check("video no audio no merge", a == expected_vna, &got_list(&a));
+    c.check("video no audio no -x", a == expected_vna, &got_list(&a));
     config::set(&mut tmp, "run_mode", Value::Str("video".to_string()));
 
     // playlist mode
     config::set(&mut tmp, "playlist", Value::Bool(true));
     config::set(&mut tmp, "playlist_max_items", Value::Int(3));
     let a = argv_of(c, &tmp, url, ff_dir(), root, auto);
-    let pl = a_index(&a, "--playlist-items").map(String::as_str) == Some("1-3")
-        && !a_contains(&a, "--no-playlist");
-    c.check("playlist items", pl, &got_list(&a));
+    let expected_playlist = argv_exact(&[
+        "-o",
+        "%(title)s.%(ext)s",
+        "-P",
+        home.as_str(),
+        "-P",
+        temp.as_str(),
+        "--retries",
+        "5",
+        "-f",
+        "bv*[height<=720]+ba/b",
+        "--ffmpeg-location",
+        "FFMPEG_DIR_SENTINEL",
+        "--playlist-items",
+        "1-3",
+        "--newline",
+        url,
+    ]);
+    c.check("playlist items", a == expected_playlist, &got_list(&a));
     c.check(
         "playlist drops no-playlist",
-        !a_contains(&a, "--no-playlist"),
+        a == expected_playlist,
         &got_list(&a),
     );
 
@@ -272,10 +366,25 @@ pub(super) fn section_args(c: &mut Checker<'_>, root: &str, config_path: &str, a
     // the video run never carries subtitle flags, the sub pass does
     config::set(&mut tmp, "subtitles", Value::Bool(false));
     let a = argv_of(c, &tmp, url, None, root, auto);
-    let no_subs_flags = !a_contains(&a, "--sub-langs") && !a_contains(&a, "--write-subs");
+    let expected_subs_off = argv_exact(&[
+        "-o",
+        "%(title)s.%(ext)s",
+        "-P",
+        home.as_str(),
+        "-P",
+        temp.as_str(),
+        "--retries",
+        "5",
+        "-f",
+        "b",
+        "--playlist-items",
+        "1-3",
+        "--newline",
+        url,
+    ]);
     c.check(
         "video run carries no subs flags",
-        no_subs_flags,
+        a == expected_subs_off,
         &got_list(&a),
     );
 
@@ -376,10 +485,33 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
     let url = "https://x/y";
     let mut tmp = config::defaults();
     config::set(&mut tmp, "subtitles", Value::Bool(false));
+    // exact argv (P56), as in section_args: only the home/temp output
+    // paths are host-derived, from the same resolver answer
+    let outdir = resolve::resolve_outdir(&tmp, auto, root).unwrap_or_default();
+    let home = format!("home:{outdir}");
+    let temp = format!(
+        "temp:{}",
+        resolve::py_path_join(&outdir, resolve::TEMP_DIR_NAME)
+    );
     let a = argv_of(c, &tmp, url, None, root, auto);
+    let expected_no_subs = argv_exact(&[
+        "-o",
+        "%(title)s.%(ext)s",
+        "-P",
+        home.as_str(),
+        "-P",
+        temp.as_str(),
+        "--retries",
+        "5",
+        "-f",
+        "b",
+        "--no-playlist",
+        "--newline",
+        url,
+    ]);
     c.check(
         "video run never has convert-subs",
-        !a_contains(&a, "--convert-subs"),
+        a == expected_no_subs,
         &got_list(&a),
     );
 
@@ -390,14 +522,31 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
         Value::Str("C:/out/%(title)s.%(ext)s".to_string()),
     );
     let a = argv_of(c, &tmp, url, ff_dir(), root, auto);
+    let expected_absolute = argv_exact(&[
+        "-o",
+        "C:/out/%(title)s.%(ext)s",
+        "-P",
+        temp.as_str(),
+        "--retries",
+        "5",
+        "-f",
+        "bv*[height<=1080]+ba/b",
+        "--merge-output-format",
+        "mp4",
+        "--ffmpeg-location",
+        "FFMPEG_DIR_SENTINEL",
+        "--no-playlist",
+        "--newline",
+        url,
+    ]);
     c.check(
         "absolute template -> temp work folder",
-        a.join(" ").contains("temp:"),
+        a == expected_absolute,
         &got_list(&a),
     );
     c.check(
         "absolute template -> no home -P",
-        !a.join(" ").contains("home:"),
+        a == expected_absolute,
         &got_list(&a),
     );
 
