@@ -1565,14 +1565,19 @@ fn fit_title(title: &str, terminal: Option<(i64, i64)>) -> String {
     format!("{}...", cut_to_width(title, maxw - 3))
 }
 
-/// A dropped Stage stops its spin thread promptly. Python's daemon
-/// thread would keep running until process exit, which only ever
-/// mattered on traceback paths that end the process; the port may
-/// continue (menu flows), so the flag is set here.
+/// A dropped Stage stops its spin thread and joins it (P43): no frame
+/// can write after the owner moved on. Python's daemon thread would
+/// keep running until process exit, which only ever mattered on
+/// traceback paths that end the process; the port may continue (menu
+/// flows), so the flag is set and the handle joined here, as `done`
+/// already does.
 impl Drop for Stage {
     fn drop(&mut self) {
         lock(&self.state).stop = true;
         self.signal.notify_all();
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -1670,6 +1675,38 @@ mod tests {
 
     fn lines(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    /// A sink that blocks inside its first frame write until released,
+    /// so a test can hold the animator mid-frame deterministically.
+    struct GateOut {
+        rec: RecordingOut,
+        entered: Arc<(Mutex<bool>, Condvar)>,
+        release: Arc<(Mutex<bool>, Condvar)>,
+        armed: bool,
+    }
+
+    impl Out for GateOut {
+        fn write(&mut self, text: &str) {
+            if self.armed && text.starts_with("\r\x1b[K") {
+                self.armed = false;
+                {
+                    let (flag, cvar) = &*self.entered;
+                    *lock(flag) = true;
+                    cvar.notify_all();
+                }
+                let (flag, cvar) = &*self.release;
+                let mut released = lock(flag);
+                while !*released {
+                    released = cvar.wait(released).unwrap_or_else(|p| p.into_inner());
+                }
+            }
+            self.rec.write(text);
+        }
+
+        fn flush(&mut self) {
+            self.rec.flush();
+        }
     }
 
     #[cfg(windows)]
@@ -2255,6 +2292,56 @@ mod tests {
         stage.done(Some("finished"));
         assert_eq!(painted(&rec), 1, "done must not paint another frame");
         assert!(rec.text().ends_with(" finished\n"));
+    }
+
+    /// P43: dropping a stage without `done` joins the animator - Drop
+    /// does not return while a frame is still being written, and no
+    /// frame lands after Drop has returned.
+    #[test]
+    fn dropping_a_stage_joins_its_animator() {
+        let rec = RecordingOut::default();
+        let entered = Arc::new((Mutex::new(false), Condvar::new()));
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        let gate = GateOut {
+            rec: rec.clone(),
+            entered: Arc::clone(&entered),
+            release: Arc::clone(&release),
+            armed: true,
+        };
+        let sink: SharedSink = Arc::new(Mutex::new(gate));
+        let frames = flat_frames(&lines(&["...", ">>"]), 214);
+        let freeze = flat_freeze("...", 214);
+        let mut stage = Stage::new("downloading", frames, 0.001, freeze, true, sink);
+        stage.start();
+        // hold the animator inside its first frame write
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !*lock(&entered.0) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(*lock(&entered.0), "animator never entered its frame write");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(stage);
+            let _ = tx.send(());
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "Drop returned while the animator was still writing its frame"
+        );
+        {
+            let (flag, cvar) = &*release;
+            *lock(flag) = true;
+            cvar.notify_all();
+        }
+        rx.recv_timeout(Duration::from_secs(2))
+            .expect("Drop returns once the joined animator lands its frame");
+        let at_drop = rec.writes();
+        assert!(
+            at_drop.iter().any(|w| w.starts_with("\r\x1b[K")),
+            "the held frame landed before Drop returned: {at_drop:?}"
+        );
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(rec.writes(), at_drop, "no frame landed after Drop returned");
     }
 
     #[test]
