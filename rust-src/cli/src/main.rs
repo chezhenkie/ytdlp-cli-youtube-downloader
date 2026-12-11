@@ -331,8 +331,10 @@ fn run_summary_list(
 }
 
 /// The `--mdconvert`/`-md` mode: every markdown path through the
-/// bundled converter beside the cli. No settings are read or written;
-/// the parser rejected every combination beside this mode.
+/// bundled converter beside the cli. Settings load before this
+/// dispatch like every non-help mode, so load announcements may
+/// print, but no setting value is read and nothing is written; the
+/// parser rejected every combination beside this mode.
 fn run_mdconvert(
     inputs: &[String],
     root: &str,
@@ -429,25 +431,36 @@ fn probe_closure(
 }
 
 /// The `which` answer map one memo holds (audit perf 6): the query set
-/// is a handful of program names per session.
-type WhichHits = std::collections::HashMap<String, Option<String>>;
+/// is a handful of program names per session. Hits only (P59): a miss
+/// is never stored, so a binary installed by an in-session update is
+/// found on the next lookup without a restart.
+type WhichHits = std::collections::HashMap<String, String>;
 
 /// The `which` memo behind one map per menu session (audit perf 6):
 /// the download half and the updater half answer from the same map,
-/// like the probe memo above; a miss is stored too, so an absent
-/// binary costs one PATH scan per session instead of one per call.
+/// like the probe memo above.
 fn which_closure(
     hits: &std::rc::Rc<std::cell::RefCell<WhichHits>>,
 ) -> impl FnMut(&str) -> Option<String> {
     let hits = std::rc::Rc::clone(hits);
-    move |cmd: &str| {
-        if let Some(hit) = hits.borrow().get(cmd) {
-            return hit.clone();
-        }
-        let hit = resolve::which_from_process(cmd);
-        hits.borrow_mut().insert(cmd.to_string(), hit.clone());
-        hit
+    move |cmd: &str| memoized_which(&hits, cmd, resolve::which_from_process)
+}
+
+/// One memo lookup: a stored hit answers from the map, anything else
+/// resolves through `resolve` and is stored only when it hits.
+fn memoized_which(
+    hits: &std::cell::RefCell<WhichHits>,
+    cmd: &str,
+    resolve: impl FnOnce(&str) -> Option<String>,
+) -> Option<String> {
+    if let Some(hit) = hits.borrow().get(cmd) {
+        return Some(hit.clone());
     }
+    let hit = resolve(cmd);
+    if let Some(path) = &hit {
+        hits.borrow_mut().insert(cmd.to_string(), path.clone());
+    }
+    hit
 }
 
 /// `self_path()`: python's `CLI_SELF_PATH`, the file this image runs
@@ -909,5 +922,30 @@ mod tests {
             ),
             -1
         );
+    }
+
+    /// P59: a which miss is not memoised - the next lookup resolves
+    /// again (a binary installed mid-session is found), while a hit
+    /// is stored and answers from the map.
+    #[test]
+    fn a_which_miss_is_not_memoised_but_a_hit_is() {
+        let hits = std::cell::RefCell::new(WhichHits::new());
+        let calls = std::cell::Cell::new(0);
+        let miss = memoized_which(&hits, "tool", |_| {
+            calls.set(calls.get() + 1);
+            None
+        });
+        assert_eq!(miss, None);
+        let hit = memoized_which(&hits, "tool", |_| {
+            calls.set(calls.get() + 1);
+            Some("/bin/tool".to_string())
+        });
+        assert_eq!(hit.as_deref(), Some("/bin/tool"));
+        let cached = memoized_which(&hits, "tool", |_| {
+            calls.set(calls.get() + 1);
+            Some("/elsewhere/tool".to_string())
+        });
+        assert_eq!(cached.as_deref(), Some("/bin/tool"));
+        assert_eq!(calls.get(), 2, "the miss re-resolved, the hit did not");
     }
 }
