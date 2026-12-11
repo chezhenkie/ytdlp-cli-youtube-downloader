@@ -3,6 +3,17 @@
 //! windows-sys; posix asks the first of wl-paste/xclip/xsel/pbpaste that
 //! is on PATH and answers. None on every failure - the menu reports it.
 
+/// The clipboard payload as text: None for a zero-length payload, as
+/// the unix branch answers below and `read_clipboard` promises -
+/// `Some("")` downstream reads as a pasted empty url (P46).
+#[cfg(any(windows, test))]
+fn clipboard_text(payload: &[u16]) -> Option<String> {
+    if payload.is_empty() {
+        return None;
+    }
+    Some(String::from_utf16_lossy(payload))
+}
+
 /// The clipboard's text, or None when there is none: a refused
 /// clipboard open, non-text data or empty text.
 #[cfg(windows)]
@@ -44,9 +55,7 @@ pub fn read_clipboard() -> Option<String> {
                 while len < max && ptr.add(len).read() != 0 {
                     len += 1;
                 }
-                text = Some(String::from_utf16_lossy(std::slice::from_raw_parts(
-                    ptr, len,
-                )));
+                text = clipboard_text(std::slice::from_raw_parts(ptr, len));
                 GlobalUnlock(handle);
             }
         }
@@ -88,4 +97,31 @@ pub fn read_clipboard() -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// P46: the length decision the windows read makes - empty answers
+    /// None like the unix branch, text and lossy replacements answer
+    /// Some.
+    #[test]
+    fn clipboard_text_answers_none_only_for_an_empty_payload() {
+        assert_eq!(clipboard_text(&[]), None);
+        assert_eq!(
+            clipboard_text(&[u16::from(b'a'), u16::from(b'b')]),
+            Some("ab".to_string())
+        );
+        assert_eq!(
+            clipboard_text(&[0xD83D, 0xDE00]),
+            Some("\u{1f600}".to_string()),
+            "a surrogate pair decodes"
+        );
+        assert_eq!(
+            clipboard_text(&[0xD800]),
+            Some("\u{fffd}".to_string()),
+            "a lone surrogate is lossy text, not empty"
+        );
+    }
 }
