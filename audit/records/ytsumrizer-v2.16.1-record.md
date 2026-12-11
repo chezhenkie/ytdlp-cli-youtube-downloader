@@ -1,8 +1,7 @@
-# ytsumrizer audit record - v2.16.1 (living)
+# ytsumrizer audit record - v2.16.1
 
-Status: in progress at Step 4. Frozen inputs: `audit/audit-ytsumrizer-code-v2.16.1.md` and `audit/audit-ytsumrizer-plan-v2.16.1.md` at 5cdb731. This record was opened mid-Step 4 from those inputs; new audits open it at Step 0 and write findings into it directly. Ticks land here per batch with the fix commit; the handoff and other documents point here instead of restating item state. At Step 5 every line stands ticked and the record becomes immutable.
-
-Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P60, P62-P67, P69-P76, P77-P82, P83-P85 (88 findings). Open: 0 accepted findings under 0 items (Step 4 execution complete).
+Scope: the shipped ytsumrizer component at v2.16.1. Frozen inputs: `audit/audit-ytsumrizer-code-v2.16.1.md` and `audit/audit-ytsumrizer-plan-v2.16.1.md` at 5cdb731 (immutable from acceptance). Opened mid-Step 4 from those inputs; closed at Step 5 (3fc7671), after the specsheet/02 cite correction (9791b50). This record is immutable once closed; a later audit gets its own record.
+Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted and fixed under 77 execution items (P01-P85 minus the 8 recorded risks), 8 recorded risks, 11 rejected. All closed.
 
 ## High (1)
 
