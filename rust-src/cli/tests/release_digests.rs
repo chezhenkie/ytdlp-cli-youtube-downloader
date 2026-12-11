@@ -1,10 +1,14 @@
 //! G2 addition (phase 2): the bundle digests pinned in
 //! `RELEASE-NOTES.md` are checked with the hand-rolled sha256 whenever
 //! the release artifacts exist locally. `releases/` is gitignored, so
-//! the hashing part skips in CI and on fresh clones. The README carries
-//! no digest rows: the same file ships inside every bundle, so a
-//! release's numbers live in that release's notes only.
+//! the hashing part skips in CI and on fresh clones, but the notes'
+//! internal consistency always runs first: every digest row is 64-hex,
+//! the digest rows name exactly the eight release assets, and the size
+//! table names the same set. The README carries no digest rows: the
+//! same file ships inside every bundle, so a release's numbers live in
+//! that release's notes only.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -39,8 +43,11 @@ fn hex(digest: &[u8; 32]) -> String {
     out
 }
 
-/// Digest rows in the notes look like `<64 hex>  <artifact file name>`;
-/// the name embeds the release tag.
+/// Digest rows in the notes look like `<digest>  <artifact file name>`;
+/// the name embeds the release tag. A line counts as a digest row when
+/// its second token is such a name, whatever the first token holds, so
+/// a malformed digest is collected and then refused by the 64-hex
+/// assertion instead of silently dropping out of the row set.
 fn digest_rows(text: &str) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     for line in text.lines() {
@@ -48,12 +55,56 @@ fn digest_rows(text: &str) -> Vec<(String, String)> {
         let (Some(digest), Some(name)) = (parts.next(), parts.next()) else {
             continue;
         };
-        let is_digest = digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit());
-        if is_digest && name.starts_with("ytsumrizer-v") {
+        if name.starts_with("ytsumrizer-v") {
             rows.push((digest.to_string(), name.to_string()));
         }
     }
     rows
+}
+
+/// The release assets, by the suffix after `ytsumrizer-v<ver>-`.
+const ASSET_SUFFIXES: [&str; 8] = [
+    "windows.zip",
+    "windows-setup.exe",
+    "windows-arm64.zip",
+    "linux.tar.gz",
+    "linux-arm64.tar.gz",
+    "linux-musl.tar.gz",
+    "linux-arm64-musl.tar.gz",
+    "macos-arm64.pkg",
+];
+
+/// The exact asset names for the version a digest row names.
+fn expected_assets(first_row_name: &str) -> BTreeSet<String> {
+    let rest = first_row_name
+        .strip_prefix("ytsumrizer-")
+        .expect("digest row name starts with ytsumrizer-");
+    let version = rest
+        .split('-')
+        .next()
+        .expect("digest row name carries a version");
+    ASSET_SUFFIXES
+        .iter()
+        .map(|suffix| format!("ytsumrizer-{version}-{suffix}"))
+        .collect()
+}
+
+/// Asset file names in the notes' size table (the backticked first
+/// column of the "What is in this release" table).
+fn size_table_names(text: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for line in text.lines() {
+        if !line.trim_start().starts_with('|') {
+            continue;
+        }
+        for column in line.split('|') {
+            let name = column.trim().trim_matches('`');
+            if name.starts_with("ytsumrizer-v") {
+                names.insert(name.to_string());
+            }
+        }
+    }
+    names
 }
 
 /// A README that ships inside every bundle must not pin any release, in
@@ -107,6 +158,28 @@ fn notes_pinned_digests_match_when_releases_exist() {
         std::fs::read_to_string(root.join("RELEASE-NOTES.md")).expect("RELEASE-NOTES.md readable");
     let rows = digest_rows(&notes);
     assert!(!rows.is_empty(), "RELEASE-NOTES.md carries no digest rows");
+    for (digest, name) in &rows {
+        assert!(
+            digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
+            "RELEASE-NOTES.md digest row for {name} is not 64 hex: {digest}"
+        );
+    }
+    let expected = expected_assets(&rows[0].1);
+    let row_names: BTreeSet<String> = rows.iter().map(|(_, name)| name.clone()).collect();
+    assert_eq!(
+        rows.len(),
+        expected.len(),
+        "RELEASE-NOTES.md digest rows do not name each release asset exactly once"
+    );
+    assert_eq!(
+        row_names, expected,
+        "RELEASE-NOTES.md digest rows do not name exactly the eight release assets"
+    );
+    assert_eq!(
+        size_table_names(&notes),
+        expected,
+        "RELEASE-NOTES.md size table does not name exactly the eight release assets"
+    );
 
     let mut files = Vec::new();
     release_files(&root.join("releases"), &mut files);
