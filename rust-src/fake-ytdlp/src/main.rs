@@ -68,18 +68,32 @@ fn main() -> ExitCode {
             eprintln!("ERROR: unable to download the latest release");
             return ExitCode::from(1);
         }
-        if let Ok(path) = env::var("FAKE_YTDLP_UPDATED") {
-            let _ = fs::write(&path, updated_version());
-        }
         // a real -U replaces the binary in place, so the mtime the
         // wrapper's probe memo keys on changes; the stand-in does the
         // same (rename over the running image is legal, writing into it
         // is not), so the post-update probe is a real spawn and not a
-        // cache hit
-        if let Ok(exe) = env::current_exe() {
-            let staged = exe.with_extension("self-update");
-            let _ = fs::copy(&exe, &staged);
-            let _ = fs::rename(&staged, &exe);
+        // cache hit. A failed copy or rename is this run's failure: no
+        // up-to-date wording follows it.
+        match env::current_exe() {
+            Ok(exe) => {
+                let staged = exe.with_extension("self-update");
+                if let Err(e) = fs::copy(&exe, &staged) {
+                    eprintln!("ERROR: unable to stage the self-update: {e}");
+                    return ExitCode::from(1);
+                }
+                if let Err(e) = fs::rename(&staged, &exe) {
+                    let _ = fs::remove_file(&staged);
+                    eprintln!("ERROR: unable to replace the binary: {e}");
+                    return ExitCode::from(1);
+                }
+            }
+            Err(e) => {
+                eprintln!("ERROR: unable to resolve the running binary: {e}");
+                return ExitCode::from(1);
+            }
+        }
+        if let Ok(path) = env::var("FAKE_YTDLP_UPDATED") {
+            let _ = fs::write(&path, updated_version());
         }
         println!(
             "yt-dlp is up to date ({VERSION_LINE} -> {})",
@@ -235,6 +249,16 @@ fn flush_stdout() {
     let _ = std::io::stdout().flush();
 }
 
+/// Escape one record field so a newline-bearing argument stays on the
+/// single line the record format promises: backslash first, then the
+/// line breaks it would otherwise split across.
+fn escape_record_field(field: &str) -> String {
+    field
+        .replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+}
+
 /// Append the invocation record when FAKE_YTDLP_ARGV is set.
 fn record_argv(mode: &str, args: &[String]) {
     let Ok(path) = env::var("FAKE_YTDLP_ARGV") else {
@@ -244,9 +268,9 @@ fn record_argv(mode: &str, args: &[String]) {
         return;
     };
     let mut w = BufWriter::new(file);
-    let _ = writeln!(w, "mode={mode}");
+    let _ = writeln!(w, "mode={}", escape_record_field(mode));
     for arg in args {
-        let _ = writeln!(w, "{arg}");
+        let _ = writeln!(w, "{}", escape_record_field(arg));
     }
     let _ = writeln!(w);
     let _ = w.flush();
@@ -269,5 +293,16 @@ fn write_file(path: &Path, size: u64) {
             left -= take as u64;
         }
         let _ = w.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::escape_record_field;
+
+    #[test]
+    fn record_fields_escape_newlines_and_backslashes() {
+        assert_eq!(escape_record_field("a\nb\rc\\d"), "a\\nb\\rc\\\\d");
+        assert_eq!(escape_record_field("plain"), "plain");
     }
 }
