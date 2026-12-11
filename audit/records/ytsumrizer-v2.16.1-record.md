@@ -2,7 +2,7 @@
 
 Status: in progress at Step 4. Frozen inputs: `audit/audit-ytsumrizer-code-v2.16.1.md` and `audit/audit-ytsumrizer-plan-v2.16.1.md` at 5cdb731. This record was opened mid-Step 4 from those inputs; new audits open it at Step 0 and write findings into it directly. Ticks land here per batch with the fix commit; the handoff and other documents point here instead of restating item state. At Step 5 every line stands ticked and the record becomes immutable.
 
-Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P57 and P62 (60 findings). Open: 28 accepted findings under 25 items (P58 on).
+Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P60 and P62-P63 (64 findings). Open: 24 accepted findings under 21 items (P64 on).
 
 ## High (1)
 
@@ -80,12 +80,12 @@ Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 e
 - [x] F58 - Selftest checks that compare code against itself, or assert constants - fixed P55 98ad968
 - [x] F59 - Most argv checks are presence/first-match only - fixed P56 6ef4a6b
 - [x] F60 - Selftest fidelity gaps (mock gate, platform collapse, non-hermetic sections) - fixed P57 fc1fd74
-- [ ] F61 - "No settings are read" for `--mdconvert` is false at the seam - open P58
-- [ ] F62 - `which` memo caches misses for the whole session - open P59
-- [ ] F63 - Empty `self_path()` propagates unchecked - open P60
+- [x] F61 - "No settings are read" for `--mdconvert` is false at the seam - fixed P58 369b645
+- [x] F62 - `which` memo caches misses for the whole session - fixed P59 369b645
+- [x] F63 - Empty `self_path()` propagates unchecked - fixed P60 9161a22
 - [x] F64 - Exit-code narrowing `rc as u8` - recorded risk P61, not fixed by decision
 - [x] F65 - Fixture panics and debug prints bypass the FAIL report - fixed P62 fc1fd74
-- [ ] F66 - Dependency trust claim rests on upstream defaults - open P63
+- [x] F66 - Dependency trust claim rests on upstream defaults - fixed P63 fa49d53
 - [ ] F76 - No `persist-credentials: false` on any checkout - open P64
 - [x] F77 - No signing step for shipped installers/binaries in either workflow - rejected: no signing step, as shipped and documented
 - [x] F78 - Windows-x64 bundle proof never PE-checks the bundled CLI - fixed P21 097a4dc
