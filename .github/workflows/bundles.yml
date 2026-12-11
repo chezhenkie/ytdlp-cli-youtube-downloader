@@ -21,9 +21,10 @@ name: bundles
 # Linux glibc floor: the glibc jobs build on ubuntu-24.04 (glibc 2.39),
 # and each asserts the built cli's maximum GLIBC symbol version stays at
 # or below 2.39, so the floor moves only when that pin moves.
-# The Rust version is pinned once, in rust-src/rust-toolchain.toml; no job
-# repeats it. The windows bundle jobs' Python 3.13 pin stays: those jobs
-# run Python only for the PE and release-document checks.
+# The Rust version is pinned once, in rust-src/rust-toolchain.toml; each
+# toolchain step reads its channel from that file and no job repeats it.
+# The windows bundle jobs' Python 3.13 pin stays: those jobs run Python
+# only for the PE and release-document checks.
 #
 # The installers are built here and proven here, not just assembled: the
 # windows job silently installs the setup.exe, runs the installed binary's
@@ -136,7 +137,15 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
+      - id: pinned-toolchain
+        shell: bash
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
+          test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.pinned-toolchain.outputs.channel }}
       - name: build the release binary (crt-static from repo .cargo/config.toml)
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
@@ -359,7 +368,15 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
+      - id: pinned-toolchain
+        shell: bash
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
+          test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.pinned-toolchain.outputs.channel }}
       - name: build the release binary (arm64)
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
@@ -479,7 +496,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - id: pinned-toolchain
+        shell: bash
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
+          test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.pinned-toolchain.outputs.channel }}
       - name: build the release binary
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
@@ -590,7 +615,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - id: pinned-toolchain
+        shell: bash
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
+          test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.pinned-toolchain.outputs.channel }}
       - name: build the release binary
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
@@ -701,8 +734,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - id: pinned-toolchain
+        shell: bash
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
+          test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: ${{ steps.pinned-toolchain.outputs.channel }}
           targets: x86_64-unknown-linux-musl
       - name: musl C toolchain (ring compiles C for the target)
         run: |
@@ -786,8 +826,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - id: pinned-toolchain
+        shell: bash
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
+          test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: ${{ steps.pinned-toolchain.outputs.channel }}
           targets: aarch64-unknown-linux-musl
       - name: musl C toolchain (ring compiles C for the target)
         run: |
@@ -871,7 +918,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - id: pinned-toolchain
+        shell: bash
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-src/rust-toolchain.toml | head -n 1)
+          test -n "$channel" || { echo "no channel pinned in rust-toolchain.toml" >&2; exit 1; }
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ steps.pinned-toolchain.outputs.channel }}
       - name: build the release binary
         working-directory: rust-src
         run: cargo build --locked --release -p ytsumrizer
