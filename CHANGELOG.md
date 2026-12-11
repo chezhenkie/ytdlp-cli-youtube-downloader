@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.17.0
+
+### Changes
+
+#### All platforms
+
+* The post-audit hardening release. The v2.16.1 audit fixes (subprocess deadlines and output caps, settings save hardening, terminal sanitisation, updater rollback, hermetic selftest with exact argv pins, pinned workflow actions and locked cargo, installer and install.sh hardening) ship together with their documentation corrections. The menu, the settings schema (18 keys) and the packaged selftest (186 checks) are unchanged.
+* Stage lines stay inside the frame. No title line is painted in any pass, the live label is cut to the console width so the stage row never wraps, and every verdict freezes to the same "..." frame; the done line keeps its size while its name is cut with an ellipsis inside the frame.
+
 ## 2.16.1
 
 ### Changes
