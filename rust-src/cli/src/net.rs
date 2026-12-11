@@ -184,7 +184,11 @@ impl UreqHttp {
         let final_url = res.get_uri().to_string();
         // python reads the Content-Length header and keeps 0 unless it
         // is all digits, which is what a chunked answer gives
-        let total = res.body().content_length().map(|n| n as i64).unwrap_or(0);
+        let total = res
+            .body()
+            .content_length()
+            .map(|n| i64::try_from(n).unwrap_or(i64::MAX))
+            .unwrap_or(0);
         let (mut fh, part) = create_part(dest)?;
         let mut reader = res.body_mut().as_reader();
         let mut buf = vec![0u8; CHUNK];
@@ -224,7 +228,11 @@ impl UreqHttp {
             pyfs::remove_quiet(&part);
             return Err(e);
         }
-        pyfs::replace(&part, dest).map_err(|e| e.to_string())?;
+        // every error path removes the staging file (P52)
+        if let Err(e) = pyfs::replace(&part, dest) {
+            pyfs::remove_quiet(&part);
+            return Err(e.to_string());
+        }
         Ok(FileOutcome {
             bytes: got,
             final_url,
@@ -666,6 +674,37 @@ mod tests {
                 ["blob", "blob.part", "sentinel"],
                 "no staging file is left behind"
             );
+            std::fs::remove_dir_all(&dir).unwrap();
+        });
+    }
+
+    /// P52: a failed final replace removes the staging file too - no
+    /// `.part` of either naming survives an error path.
+    #[test]
+    fn a_failed_replace_leaves_no_part_behind() {
+        env_test(|| {
+            let (port, server) = one_shot(ok_response("hello").into_bytes());
+            let dir = scratch("file-replace-fail");
+            let dest = format!("{dir}/blob");
+            std::fs::create_dir(&dest).unwrap();
+            let mut http = UreqHttp::new();
+            let err = http
+                .file(
+                    &format!("http://127.0.0.1:{port}/blob"),
+                    &dest,
+                    DL_TIMEOUT,
+                    None,
+                )
+                .unwrap_err();
+            server.join().unwrap();
+            assert!(!err.is_empty(), "the replace refusal is reported");
+            let mut names: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            assert_eq!(names, ["blob"], "no staging file is left behind");
+            assert!(std::path::Path::new(&dest).is_dir());
             std::fs::remove_dir_all(&dir).unwrap();
         });
     }

@@ -143,11 +143,18 @@ pub fn chmod_755(path: &str) -> io::Result<()> {
     }
 }
 
-/// `dest.with_name(dest.name + suffix)`: the sibling name. Since the
-/// suffix is appended to the file name and the directory is kept, this
-/// is the path plus the suffix.
+/// `dest.with_name(dest.name + suffix)`: the sibling name. A trailing
+/// separator is trimmed first (so `a/b/` siblings `a/b.part`, as
+/// python's `Path` reads it), except at a root, where trimming would
+/// eat the whole path (P52). An empty path stays the suffix alone.
 pub fn with_suffix(path: &str, suffix: &str) -> String {
-    format!("{path}{suffix}")
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    let base = if trimmed.is_empty() || trimmed.ends_with(':') {
+        path
+    } else {
+        trimmed
+    };
+    format!("{base}{suffix}")
 }
 
 /// `Path.unlink(missing_ok=True)`.
@@ -180,6 +187,15 @@ mod tests {
             with_suffix("/a/b/ffmpeg.exe", ".new"),
             "/a/b/ffmpeg.exe.new"
         );
+        // P52: a trailing separator trims before the suffix appends,
+        // except at a root
+        assert_eq!(
+            with_suffix("/a/b/blob.zip/", ".part"),
+            with_suffix("/a/b/blob.zip", ".part")
+        );
+        assert_eq!(with_suffix("/a/b/blob.zip/", ".part"), "/a/b/blob.zip.part");
+        assert_eq!(with_suffix("/", ".part"), "/.part", "root kept");
+        assert_eq!(with_suffix("C:\\", ".part"), "C:\\.part", "drive root kept");
     }
 
     #[test]

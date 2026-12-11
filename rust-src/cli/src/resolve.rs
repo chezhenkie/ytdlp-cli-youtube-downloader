@@ -793,6 +793,29 @@ pub fn xdg_dir(key: &str, text: &str, home: &str, env: &EnvMap) -> Option<String
     None
 }
 
+/// The XDG home file's size cap (P52): a real `user-dirs.dirs` is a
+/// few hundred bytes, so past 64 KiB the file answers the fallback
+/// candidates instead of being buffered whole.
+const XDG_FILE_MAX: u64 = 64 << 10;
+
+fn read_xdg_text(path: &str) -> Result<Option<String>, ShapeKind> {
+    use std::io::Read as _;
+    let Ok(file) = std::fs::File::open(path) else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::new();
+    if file.take(XDG_FILE_MAX + 1).read_to_end(&mut bytes).is_err() {
+        return Ok(None);
+    }
+    if bytes.len() as u64 > XDG_FILE_MAX {
+        return Ok(None);
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(Some(text)),
+        Err(_) => Err(ShapeKind::UnicodeError),
+    }
+}
+
 /// `_auto_outdir_lookup`: registry candidates on windows (expandvars'd
 /// like `_win_shell_folder`), the XDG file on posix, then `~/Desktop`
 /// and `~/Downloads`, each gated on `os.path.isdir`. The answer is the
@@ -810,13 +833,7 @@ pub fn auto_outdir_lookup(
         cands.push(win_downloads.map(|v| expandvars(v, env)));
     } else {
         let xdg_path = py_path_join(home, ".config/user-dirs.dirs");
-        let text = match std::fs::read(&xdg_path) {
-            Err(_) => None,
-            Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(t) => Some(t),
-                Err(_) => return Err(ShapeKind::UnicodeError),
-            },
-        };
+        let text = read_xdg_text(&xdg_path)?;
         let text = text.as_deref();
         cands.push(text.and_then(|t| xdg_dir("XDG_DESKTOP_DIR", t, home, env)));
         cands.push(text.and_then(|t| xdg_dir("XDG_DOWNLOAD_DIR", t, home, env)));
@@ -1445,6 +1462,14 @@ fn registry_open_shell_folders() -> Option<windows_sys::Win32::System::Registry:
     if rc == ERROR_SUCCESS { Some(key) } else { None }
 }
 
+/// The registry value types that carry text: `REG_SZ` (1) and
+/// `REG_EXPAND_SZ` (2). Any other type under the shell-folder names is
+/// not a folder path and decodes to no answer (P52).
+#[cfg(any(windows, test))]
+fn is_registry_string_type(ty: u32) -> bool {
+    matches!(ty, 1 | 2)
+}
+
 #[cfg(windows)]
 fn registry_query_string(
     key: windows_sys::Win32::System::Registry::HKEY,
@@ -1478,6 +1503,9 @@ fn registry_query_string(
             &mut len,
         );
         if rc != ERROR_SUCCESS {
+            return None;
+        }
+        if !is_registry_string_type(ty) {
             return None;
         }
         let (pairs, _rest) = buf.as_chunks::<2>();
@@ -1869,6 +1897,54 @@ mod tests {
             xdg_dir("XDG_DESKTOP_DIR", "XDG_DESKTOP_DIR=\"\"\n", "/home/u", &e),
             Some(String::new())
         );
+    }
+
+    /// P52: the registry types that carry text are REG_SZ (1) and
+    /// REG_EXPAND_SZ (2); every other type answers no shell folder.
+    #[test]
+    fn registry_string_types_are_sz_and_expand_sz() {
+        assert!(is_registry_string_type(1), "REG_SZ");
+        assert!(is_registry_string_type(2), "REG_EXPAND_SZ");
+        assert!(!is_registry_string_type(0));
+        assert!(!is_registry_string_type(3), "REG_BINARY");
+        assert!(!is_registry_string_type(4), "REG_DWORD");
+    }
+
+    /// P52: an oversized XDG home file is not buffered or parsed - the
+    /// lookup answers the home fallback candidates; the same file
+    /// under the cap answers its XDG directory.
+    #[cfg(unix)]
+    #[test]
+    fn an_oversized_xdg_file_answers_the_home_fallback() {
+        let dir = scratch("xdg-cap");
+        let xdgdesk = dir.join("xdgdesk");
+        let desktop = dir.join("Desktop");
+        std::fs::create_dir_all(&xdgdesk).expect("xdg desk");
+        std::fs::create_dir_all(&desktop).expect("home desktop");
+        let config = dir.join(".config");
+        std::fs::create_dir_all(&config).expect("config dir");
+        let xdg_s = xdgdesk.to_string_lossy().into_owned();
+        let home_s = dir.to_string_lossy().into_owned();
+        let line = format!("XDG_DESKTOP_DIR=\"{xdg_s}\"\n");
+        let mut big = line.clone();
+        while big.len() <= 64 * 1024 {
+            big.push_str("# pad pad pad pad pad pad pad\n");
+        }
+        std::fs::write(config.join("user-dirs.dirs"), &big).expect("oversized xdg");
+        let e = env(&[]);
+        let desktop_s = desktop.to_string_lossy().into_owned();
+        assert_eq!(
+            auto_outdir_lookup(false, None, None, &home_s, &e).unwrap(),
+            Some(py_path_join(&desktop_s, DOWNLOADS_DIR_NAME)),
+            "past the cap the home fallback answers"
+        );
+        std::fs::write(config.join("user-dirs.dirs"), &line).expect("small xdg");
+        assert_eq!(
+            auto_outdir_lookup(false, None, None, &home_s, &e).unwrap(),
+            Some(py_path_join(&xdg_s, DOWNLOADS_DIR_NAME)),
+            "under the cap the XDG directory answers"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

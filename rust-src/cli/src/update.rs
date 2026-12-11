@@ -780,7 +780,11 @@ pub fn auto_update_check(s: &mut Obj, force: bool, ctx: &mut UpdateCtx) -> Resul
             // except resets the stamp to zero
             Some(_) => 0.0,
         };
-        if (ctx.now)() - last < 86400.0 {
+        // a future stamp (clock skew, a hand edit) reads as due: read
+        // against the throttle it would suppress quiet checks until
+        // the calendar catches up (P52)
+        let now = (ctx.now)();
+        if last <= now && now - last < 86400.0 {
             return Ok(false);
         }
     }
@@ -1505,6 +1509,33 @@ mod tests {
         // the check runs on to the notice and is declined there
         assert!(!h.check(&mut s, false).unwrap());
         assert_eq!(h.http.calls(), vec![format!("text {RELEASES_API} 6")]);
+        assert_eq!(
+            config::get(&s, "auto_update_last_check"),
+            Some(&Value::Int(1_700_000_000))
+        );
+        std::fs::remove_dir_all(&h.dir).unwrap();
+    }
+
+    /// P52: a future `auto_update_last_check` stamp reads as due
+    /// instead of suppressing quiet checks indefinitely; the attempt
+    /// restamps to now.
+    #[test]
+    fn a_future_stamp_triggers_a_quiet_check() {
+        let mut h = Harness::new("future-stamp");
+        h.http = FakeHttp::new().with_text_err(RELEASES_API, "host not found");
+        let mut s = settings();
+        config::set(&mut s, "auto_update", Value::Bool(true));
+        config::set(
+            &mut s,
+            "auto_update_last_check",
+            Value::Int(1_700_000_000 + 30 * 86_400),
+        );
+        assert!(!h.check(&mut s, false).unwrap());
+        assert_eq!(
+            h.http.calls(),
+            vec![format!("text {RELEASES_API} 6")],
+            "the future stamp did not suppress the check"
+        );
         assert_eq!(
             config::get(&s, "auto_update_last_check"),
             Some(&Value::Int(1_700_000_000))
