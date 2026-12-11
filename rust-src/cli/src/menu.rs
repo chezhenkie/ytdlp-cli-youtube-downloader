@@ -652,10 +652,13 @@ pub fn act(
         }
         "7" => {
             let answer = ask_bool("subtitles", config::get(s, "subtitles"), io)?;
-            if let Some(value) = answer {
-                config::set(s, "subtitles", value);
-            }
-            let subtitles = config::get(s, "subtitles").is_some_and(config::py_truthy);
+            // the toggle commits only once the follow-up completes, so
+            // escape at the language prompt discards the whole change,
+            // exactly as EOF already did (P40)
+            let subtitles = match &answer {
+                Some(value) => config::py_truthy(value),
+                None => config::get(s, "subtitles").is_some_and(config::py_truthy),
+            };
             if subtitles {
                 let plain = ui::sub_lang_lines(WIDTH);
                 let block: Vec<String> = plain
@@ -678,6 +681,9 @@ pub fn act(
                 // lines to the room check
                 let below = if under { Some(block.as_slice()) } else { None };
                 let raw = read_line_or(io, "", below)?;
+                if let Some(value) = &answer {
+                    config::set(s, "subtitles", value.clone());
+                }
                 let raw = raw.trim().to_string();
                 if !raw.is_empty() {
                     let (kept, bad, unknown) = parse_lang_input(Some(&raw));
@@ -721,21 +727,29 @@ pub fn act(
                         }
                     }
                 }
+            } else if let Some(value) = answer {
+                config::set(s, "subtitles", value);
             }
             true
         }
         "8" => {
             let answer = ask_bool("srt timecode stripper", config::get(s, "srt_stripper"), io)?;
+            // as item 7: both writes wait for the mode pick (P40)
+            let stripper_on = match &answer {
+                Some(value) => config::py_truthy(value),
+                None => config::get(s, "srt_stripper").is_some_and(config::py_truthy),
+            };
+            let mut picked = None;
+            if stripper_on {
+                let current =
+                    Value::Str(config::srt_mode(config::get(s, "srt_stripper_mode")).to_string());
+                picked = pick_list("stripper mode", &SRT_MODES, Some(&current), io, world)?;
+            }
             if let Some(value) = answer {
                 config::set(s, "srt_stripper", value);
             }
-            if config::get(s, "srt_stripper").is_some_and(config::py_truthy) {
-                let current =
-                    Value::Str(config::srt_mode(config::get(s, "srt_stripper_mode")).to_string());
-                let picked = pick_list("stripper mode", &SRT_MODES, Some(&current), io, world)?;
-                if let Some(value) = picked {
-                    config::set(s, "srt_stripper_mode", value);
-                }
+            if let Some(value) = picked {
+                config::set(s, "srt_stripper_mode", value);
             }
             true
         }
@@ -749,16 +763,20 @@ pub fn act(
         }
         "10" => {
             let answer = ask_bool("playlist mode", config::get(s, "playlist"), io)?;
-            if let Some(value) = answer {
-                config::set(s, "playlist", value);
-            }
-            let playlist = config::get(s, "playlist").is_some_and(config::py_truthy);
+            // as item 7: both writes wait for the max-items answer (P40)
+            let playlist = match &answer {
+                Some(value) => config::py_truthy(value),
+                None => config::get(s, "playlist").is_some_and(config::py_truthy),
+            };
             if playlist {
                 let prompt = format!(
                     "  max items (0 = all, enter = keep {}): ",
                     value_text(config::get(s, "playlist_max_items"))
                 );
                 let raw = read_line_or(io, &prompt, None)?;
+                if let Some(value) = &answer {
+                    config::set(s, "playlist", value.clone());
+                }
                 let raw = raw.trim().to_string();
                 if !raw.is_empty() {
                     match config::py_int(&raw) {
@@ -775,6 +793,8 @@ pub fn act(
                         }
                     }
                 }
+            } else if let Some(value) = answer {
+                config::set(s, "playlist", value);
             }
             true
         }
@@ -1294,6 +1314,119 @@ mod tests {
                 .as_deref(),
             Some("text")
         );
+    }
+
+    /// P40: escaping (or EOF at) a follow-up prompt discards the whole
+    /// submenu change - the toggle from the first prompt included - so
+    /// the save the main loop writes after GoBack holds the prior values.
+    #[test]
+    fn escape_at_a_follow_up_discards_the_whole_change() {
+        let run = |choice: &str, replies: Vec<ScriptItem>, settings: &mut Obj| {
+            let tmp = TempConfig::new();
+            let path = tmp.config_path();
+            let mut rec = RecordingOut::default();
+            let mut reader = ScriptedReader::new(replies);
+            let mut download =
+                |_s: &mut Obj, _url: &str, _io: &mut Io, _mode: DownloadMode| -> i32 { 0 };
+            let mut update = |_s: &mut Obj, _io: &mut Io| -> Result<(), MenuErr> { Ok(()) };
+            let w = world(&path, "1.5.0", false, false, None);
+            let mut io = Io {
+                out: &mut rec,
+                reader: &mut reader,
+            };
+            act(choice, settings, &mut io, &w, &mut download, &mut update)
+        };
+
+        // item 7: y at the toggle, escape at the language prompt
+        let mut s = config::defaults();
+        config::set(&mut s, "subtitles", Value::Bool(false));
+        config::set(&mut s, "subtitle_langs", Value::Str("en".to_string()));
+        let outcome = run(
+            "7",
+            vec![ScriptItem::Line("y".to_string()), ScriptItem::Escape],
+            &mut s,
+        );
+        assert!(matches!(outcome, Err(MenuErr::GoBack)));
+        assert_eq!(config::get(&s, "subtitles"), Some(&Value::Bool(false)));
+        assert_eq!(
+            config::get(&s, "subtitle_langs"),
+            Some(&Value::Str("en".to_string()))
+        );
+
+        // item 7 answered: the toggle and the languages land together
+        // (the third reply is the hold after the verdict block)
+        let mut s = config::defaults();
+        config::set(&mut s, "subtitles", Value::Bool(false));
+        let outcome = run(
+            "7",
+            vec![
+                ScriptItem::Line("y".to_string()),
+                ScriptItem::Line("nl".to_string()),
+                ScriptItem::Line(String::new()),
+            ],
+            &mut s,
+        );
+        assert!(outcome.is_ok());
+        assert_eq!(config::get(&s, "subtitles"), Some(&Value::Bool(true)));
+        assert_eq!(
+            config::get(&s, "subtitle_langs"),
+            Some(&Value::Str("nl".to_string()))
+        );
+
+        // item 8: y at the toggle, escape at the mode pick list
+        let mut s = config::defaults();
+        let outcome = run(
+            "8",
+            vec![ScriptItem::Line("y".to_string()), ScriptItem::Escape],
+            &mut s,
+        );
+        assert!(matches!(outcome, Err(MenuErr::GoBack)));
+        assert_eq!(config::get(&s, "srt_stripper"), Some(&Value::Bool(false)));
+        assert_eq!(
+            config::get(&s, "srt_stripper_mode"),
+            Some(&Value::Str("text".to_string()))
+        );
+
+        // item 10: y at the toggle, EOF at the max-items prompt
+        let mut s = config::defaults();
+        let outcome = run(
+            "10",
+            vec![ScriptItem::Line("y".to_string()), ScriptItem::Eof],
+            &mut s,
+        );
+        assert!(matches!(outcome, Err(MenuErr::Eof)));
+        assert_eq!(config::get(&s, "playlist"), Some(&Value::Bool(false)));
+        assert_eq!(config::get(&s, "playlist_max_items"), Some(&Value::Int(0)));
+
+        // ... and through the main loop: escape at item 7's language
+        // prompt, then quit - the saved file stays byte-identical
+        let tmp = TempConfig::new();
+        let path = tmp.config_path();
+        let mut s = config::defaults();
+        config::set(&mut s, "subtitles", Value::Bool(false));
+        let seed = config::render_settings_file(&s);
+        std::fs::write(&path, &seed).expect("seed");
+        let mut rec = RecordingOut::default();
+        let mut reader = ScriptedReader::new(vec![
+            ScriptItem::Line("7".to_string()),
+            ScriptItem::Line("y".to_string()),
+            ScriptItem::Escape,
+            ScriptItem::Line("14".to_string()),
+        ]);
+        let mut download =
+            |_s: &mut Obj, _url: &str, _io: &mut Io, _mode: DownloadMode| -> i32 { 0 };
+        let mut update = |_s: &mut Obj, _io: &mut Io| -> Result<(), MenuErr> { Ok(()) };
+        let mut quiet = |_s: &mut Obj, _io: &mut Io| Ok(());
+        let w = world(&path, "1.5.0", false, false, None);
+        let mut io = Io {
+            out: &mut rec,
+            reader: &mut reader,
+        };
+        assert_eq!(
+            main_menu(&mut s, &mut io, &w, &mut download, &mut update, &mut quiet).unwrap(),
+            0
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), seed);
     }
 
     /// FR-21: item 9 toggles the info field. The plain on/off ask, no
