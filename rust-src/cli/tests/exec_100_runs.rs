@@ -13,7 +13,7 @@
 //! instead of claiming a pass.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -39,7 +39,7 @@ fn fake_path() -> PathBuf {
 /// Build the stand-in when it is missing. The nested cargo inherits this
 /// process's environment, so a set `CARGO_TARGET_DIR` steers the build to
 /// the same target directory the test binary came from.
-fn ensure_fake(fake: &PathBuf) -> bool {
+fn ensure_fake(fake: &Path) -> bool {
     if fake.exists() {
         return true;
     }
