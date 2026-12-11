@@ -130,8 +130,14 @@ fn argv_exact(tokens: &[&str]) -> Vec<String> {
     tokens.iter().map(|t| t.to_string()).collect()
 }
 
-pub(super) fn section_args(c: &mut Checker<'_>, root: &str, config_path: &str, auto: Option<&str>) {
-    let settings = loaded_settings(config_path);
+pub(super) fn section_args(c: &mut Checker<'_>, root: &str, auto: Option<&str>) {
+    // hermetic (P57): the load under test is a synthetic empty settings
+    // file in a scratch folder, never the real config file
+    let load_wt = mkdtemp(c, "ytsumrizer-load-");
+    let partial_path = resolve::py_path_join(&load_wt, "settings.json");
+    write_bytes(c, &partial_path, b"{}");
+    let settings = loaded_settings(&partial_path);
+    pyfs::rmtree_quiet(&load_wt);
     let d = config::defaults();
     c.check(
         "load_settings fills missing keys",
@@ -430,15 +436,17 @@ pub(super) fn section_args(c: &mut Checker<'_>, root: &str, config_path: &str, a
             &py_opt_str(Some(&got_existing)),
         );
     }
+    let multi = args::sub_lang_patterns(Some("en,nl"));
     c.check(
         "lang pattern multi",
-        args::sub_lang_patterns(Some("en,nl")) == "(?-i:en(?:-[A-Z]{2})?)$,(?-i:nl(?:-[A-Z]{2})?)$",
-        &py_opt_str(Some("en,nl")),
+        multi == "(?-i:en(?:-[A-Z]{2})?)$,(?-i:nl(?:-[A-Z]{2})?)$",
+        &py_opt_str(Some(&multi)),
     );
+    let passthrough = args::sub_lang_patterns(Some("en.*"));
     c.check(
         "lang pattern passthrough",
-        args::sub_lang_patterns(Some("en.*")) == "en.*",
-        &py_opt_str(Some("en.*")),
+        passthrough == "en.*",
+        &py_opt_str(Some(&passthrough)),
     );
     c.check(
         "lang fallback primary subtag",
@@ -447,17 +455,18 @@ pub(super) fn section_args(c: &mut Checker<'_>, root: &str, config_path: &str, a
             && exec::primary_subtag("english").is_none(),
         &py_opt_str(exec::primary_subtag("nl-NL").as_deref()),
     );
+    let walked = exec::fallback_candidates(
+        &exec::OfferedTracks {
+            lang: Some("en".to_string()),
+            native: vec!["es".to_string()],
+            auto: vec!["en".to_string()],
+        },
+        &["en".to_string()],
+    );
     c.check(
         "lang fallback walks offered tracks",
-        exec::fallback_candidates(
-            &exec::OfferedTracks {
-                lang: Some("en".to_string()),
-                native: vec!["es".to_string()],
-                auto: vec!["en".to_string()],
-            },
-            &["en".to_string()],
-        ) == vec!["es".to_string(), "en".to_string()],
-        &py_opt_str(Some("en,nl")),
+        walked == vec!["es".to_string(), "en".to_string()],
+        &got_list(&walked),
     );
     // python's `_ = a; _ = settings;` equivalents
     let _ = a;
@@ -608,9 +617,18 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
         saved == cwd,
         &py_opt_str(Some(&saved)),
     );
-    let auto_folder = real_auto_outdir();
+    // hermetic (P57): a synthetic home with a Desktop folder, looked up
+    // through the pure lookup with an empty environment - never the
+    // real home, registry, or XDG files, and never a vacuous None pass
+    let auto_wt = mkdtemp(c, "ytsumrizer-auto-");
+    let desktop = resolve::py_path_join(&auto_wt, "Desktop");
+    let _ = std::fs::create_dir(&desktop);
+    let expected_auto = resolve::py_path_join(&desktop, resolve::DOWNLOADS_DIR_NAME);
+    let auto_folder = resolve::auto_outdir_lookup(cfg!(windows), None, None, &auto_wt, &Vec::new())
+        .ok()
+        .flatten();
     let auto_ok = match &auto_folder {
-        None => true,
+        None => false,
         Some(p) => {
             let path = std::path::Path::new(p);
             let leaf_ok = path
@@ -618,7 +636,7 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n == resolve::DOWNLOADS_DIR_NAME);
             let base_ok = path.parent().is_some_and(|base| base.is_dir());
-            leaf_ok && base_ok
+            leaf_ok && base_ok && p == &expected_auto
         }
     };
     c.check(
@@ -626,6 +644,7 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
         auto_ok,
         &py_opt_str(auto_folder.as_deref()),
     );
+    pyfs::rmtree_quiet(&auto_wt);
     let mut empty = config::defaults();
     config::set(&mut empty, "output_dir", Value::Str(String::new()));
     let a = argv_of(c, &empty, url, ff_dir(), root, auto);
@@ -649,13 +668,13 @@ pub(super) fn section_args2(c: &mut Checker<'_>, root: &str, auto: Option<&str>)
 pub(super) fn section_info_field(c: &mut Checker<'_>) {
     // FR-21: the description file arrives as `.description` and the run
     // renames it to `.txt`; a media file and an unrelated file stay put
-    let wt = mkdtemp("ytsumrizer-info-");
+    let wt = mkdtemp(c, "ytsumrizer-info-");
     let desc = resolve::py_path_join(&wt, "video [abc].description");
     let media = resolve::py_path_join(&wt, "video [abc].mp4");
     let other = resolve::py_path_join(&wt, "other.en.vtt");
-    write_bytes(&desc, b"d");
-    write_bytes(&media, b"m");
-    write_bytes(&other, b"o");
+    write_bytes(c, &desc, b"d");
+    write_bytes(c, &media, b"m");
+    write_bytes(c, &other, b"o");
     let counted = exec::rename_descriptions(&wt);
     let txt = resolve::py_path_join(&wt, "video [abc].txt");
     c.check(
@@ -679,7 +698,7 @@ pub(super) fn section_info_field(c: &mut Checker<'_>) {
 }
 
 pub(super) fn section_partials(c: &mut Checker<'_>) {
-    let wt = mkdtemp("ytsumrizer-wf-");
+    let wt = mkdtemp(c, "ytsumrizer-wf-");
     let j = |name: &str| resolve::py_path_join(&wt, name);
     let fresh_paths: Vec<String> = vec![
         j("v.mp4.part"),
@@ -695,9 +714,9 @@ pub(super) fn section_partials(c: &mut Checker<'_>) {
     ];
     let old = j("stale.mp4.part");
     for path in fresh_paths.iter().chain(std::iter::once(&old)) {
-        write_bytes(path, b"x");
+        write_bytes(c, path, b"x");
     }
-    set_mtime_back(&old, 3600.0);
+    set_mtime_back(c, &old, 3600.0);
     let now = now_secs();
     let mut removed = exec::clean_partials(&wt, now, 5.0);
     removed.sort();
@@ -726,7 +745,7 @@ pub(super) fn section_partials(c: &mut Checker<'_>) {
     );
 
     let _ = std::fs::create_dir(&work);
-    write_bytes(&resolve::py_path_join(&work, "v.mp4.part"), b"x");
+    write_bytes(c, &resolve::py_path_join(&work, "v.mp4.part"), b"x");
     exec::drop_temp_dir(&ws, None, &wt);
     c.check(
         "drop_temp_dir keeps a work folder with resume state",
@@ -890,12 +909,11 @@ pub(super) fn section_spinners(c: &mut Checker<'_>, capture: &CaptureOut) {
             == "\x1b[38;5;231m@\x1b[38;5;202m.\x1b[0m",
         &bare_got(),
     );
-    let first = &all[0];
-    c.check(
-        "plain_cells strips padding",
-        term::plain_cells(&first.freeze) == "@",
-        &got_strs(&[""]),
-    );
+    let plain_ok = all
+        .first()
+        .map(|first| term::plain_cells(&first.freeze) == "@")
+        .unwrap_or(false);
+    c.check("plain_cells strips padding", plain_ok, &got_strs(&[""]));
     let laid = term::flat_frames(&[".  ".to_string()], 214);
     let expected_layout = vec![vec![
         (".".to_string(), 214),
@@ -940,14 +958,8 @@ pub(super) fn section_spinners(c: &mut Checker<'_>, capture: &CaptureOut) {
     );
 }
 
-pub(super) fn section_menu(
-    c: &mut Checker<'_>,
-    root: &str,
-    config_path: &str,
-    auto: Option<&str>,
-    is_windows: bool,
-) {
-    let settings = loaded_settings(config_path);
+pub(super) fn section_menu(c: &mut Checker<'_>, root: &str, auto: Option<&str>, is_windows: bool) {
+    let settings = config::defaults();
     let outdir = outdir_of(&settings, root, auto);
     let rows = match ui::menu_items(&settings, &outdir, is_windows) {
         Ok(rows) => rows,
@@ -1117,7 +1129,7 @@ pub(super) fn section_menu(
     for key in ["s", "a", "v"] {
         let mut capture = CaptureOut::default();
         let mut reader = ScriptedReader::new(&[""]);
-        let mut key_settings = loaded_settings(config_path);
+        let mut key_settings = config::defaults();
         let answered = {
             let mut io = make_io(&mut capture, &mut reader);
             let world = menu_world("9.9.9", root, false, false, None, auto);
@@ -1145,17 +1157,17 @@ pub(super) fn section_menu(
     c.check(
         "auto update default is on",
         config::get(&d, "auto_update") == Some(&Value::Bool(true)),
-        &py_value(Some(&Value::Bool(true))),
+        &py_value(config::get(&d, "auto_update")),
     );
     c.check(
         "auto update stamps its last check",
         config::get(&d, "auto_update_last_check").is_some(),
-        &py_value(Some(&Value::Null)),
+        &py_value(config::get(&d, "auto_update_last_check")),
     );
     c.check(
         "srt stripper default is off",
         config::get(&d, "srt_stripper") == Some(&Value::Bool(false)),
-        &py_value(Some(&Value::Bool(false))),
+        &py_value(config::get(&d, "srt_stripper")),
     );
     c.check(
         "srt stripper default mode is text",
@@ -1163,7 +1175,10 @@ pub(super) fn section_menu(
             .map(config::py_str)
             .as_deref()
             == Some("text"),
-        &got_strs(&["text"]),
+        &got_strs(&[config::get(&d, "srt_stripper_mode")
+            .map(config::py_str)
+            .as_deref()
+            .unwrap_or("")]),
     );
     c.check(
         "srt stripper has three modes",
@@ -1173,7 +1188,7 @@ pub(super) fn section_menu(
     c.check(
         "info field default is off",
         config::get(&d, "info_field") == Some(&Value::Bool(false)),
-        &py_value(Some(&Value::Bool(false))),
+        &py_value(config::get(&d, "info_field")),
     );
 
     // python pinned the raw-main script url; the native contract (FR-13)
@@ -1241,15 +1256,15 @@ pub(super) fn section_parsers(c: &mut Checker<'_>, root: &str, image_path: &str,
     // never renamed the running image either (its dance wrote into
     // `<self>.new` and replaced a side name); the gate is scripted here
     // because a live-spawned gate would recurse (specsheet section 4)
-    let scratch = mkdtemp("ytsumrizer-index-");
+    let scratch = mkdtemp(c, "ytsumrizer-index-");
     let target = resolve::py_path_join(&scratch, "copy");
     let staged = resolve::py_path_join(&scratch, "copy.new");
     let old_image = format!("{target}.old");
     let image = file_bytes(image_path);
-    write_bytes(&target, &image);
+    write_bytes(c, &target, &image);
     let mut staged_bytes = image.clone();
     staged_bytes.extend_from_slice(b"  selftest staged\n");
-    write_bytes(&staged, &staged_bytes);
+    write_bytes(c, &staged, &staged_bytes);
 
     let gate_rc = Rc::<RefCell<i64>>::new(RefCell::new(2));
     let mut capture = CaptureOut::default();
@@ -1266,8 +1281,9 @@ pub(super) fn section_parsers(c: &mut Checker<'_>, root: &str, image_path: &str,
         let mut reader = NoReader;
         let shared = tty::SharedOut::new(capture.clone());
         let sink = shared.sink();
+        let platform = platform_name();
         let mut ctx = update::UpdateCtx {
-            platform: platform_name(),
+            platform: &platform,
             arch: arch_name(),
             self_path: &target,
             root,
@@ -1286,7 +1302,7 @@ pub(super) fn section_parsers(c: &mut Checker<'_>, root: &str, image_path: &str,
         };
         let (ok, message) = update::install_cli(&mut ctx, &staged);
         c.check(
-            "install_cli refuses an image that fails its own checks",
+            "install_cli refuses when the gate answers nonzero",
             !ok,
             &got_strs(&[&message]),
         );
@@ -1305,7 +1321,7 @@ pub(super) fn section_parsers(c: &mut Checker<'_>, root: &str, image_path: &str,
         *gate_rc.borrow_mut() = 0;
         let mut staged_bytes = image.clone();
         staged_bytes.extend_from_slice(b"  selftest staged\n");
-        write_bytes(&staged, &staged_bytes);
+        write_bytes(c, &staged, &staged_bytes);
         let (installed, placed) = update::install_cli(&mut ctx, &staged);
         let placed_ok = installed
             && file_bytes(&target) == staged_bytes
@@ -1535,13 +1551,7 @@ pub(super) fn make_io<'a>(capture: &'a mut CaptureOut, reader: &'a mut dyn Reade
     }
 }
 
-pub(super) fn section_holds(
-    c: &mut Checker<'_>,
-    version: &str,
-    root: &str,
-    config_path: &str,
-    auto: Option<&str>,
-) {
+pub(super) fn section_holds(c: &mut Checker<'_>, version: &str, root: &str, auto: Option<&str>) {
     // pick_list: every message printed after a last read must hold
     let cases: Vec<(&'static str, &'static str, &'static str)> = vec![
         ("pick_list holds on invalid number", "abc", "invalid number"),
@@ -1581,7 +1591,7 @@ pub(super) fn section_holds(
         let mut reader = ScriptedReader::new(&replies);
         let mut io = make_io(&mut capture, &mut reader);
         let world = menu_world(version, root, false, false, None, auto);
-        let mut s = loaded_settings(config_path);
+        let mut s = config::defaults();
         config::set(&mut s, "playlist", Value::Bool(true));
         let _outcome = menu::act(
             choice,
@@ -1604,18 +1614,12 @@ pub(super) fn section_holds(
     }
 }
 
-pub(super) fn section_item7(
-    c: &mut Checker<'_>,
-    version: &str,
-    root: &str,
-    config_path: &str,
-    auto: Option<&str>,
-) {
+pub(super) fn section_item7(c: &mut Checker<'_>, version: &str, root: &str, auto: Option<&str>) {
     let mut capture = CaptureOut::default();
     let mut reader = ScriptedReader::new(&["y", "en,8", ""]);
     let mut io = make_io(&mut capture, &mut reader);
     let world = menu_world(version, root, true, false, None, auto);
-    let mut s = loaded_settings(config_path);
+    let mut s = config::defaults();
     let _rep7 = menu::act(
         "7",
         &mut s,
@@ -1648,12 +1652,6 @@ pub(super) fn section_item7(
             .collect();
         plain_block == block7
     };
-    if !block_above {
-        for (i, line) in plain_line.iter().enumerate().take(6) {
-            eprintln!("item7-debug [{i}] = {line:?}");
-        }
-        eprintln!("item7-debug nb={nb}");
-    }
     c.check(
         "item 7 fallback puts the block above the input",
         order_len == 3 && second_below && !fallback && block_above,
@@ -1742,13 +1740,7 @@ pub(super) fn section_block(c: &mut Checker<'_>) {
     );
 }
 
-pub(super) fn section_batch(
-    c: &mut Checker<'_>,
-    version: &str,
-    root: &str,
-    config_path: &str,
-    auto: Option<&str>,
-) {
+pub(super) fn section_batch(c: &mut Checker<'_>, version: &str, root: &str, auto: Option<&str>) {
     // batch rows
     let keep = ui::batch_row(1, "https://x/y", false);
     c.check(
@@ -1776,7 +1768,7 @@ pub(super) fn section_batch(
         reader: &mut reader,
     };
     let world = menu_world(version, root, false, false, None, auto);
-    let mut s = loaded_settings(config_path);
+    let mut s = config::defaults();
     let entries: Vec<String> = vec![
         "https://a/1".to_string(),
         "not a url".to_string(),
@@ -1828,7 +1820,7 @@ pub(super) fn section_batch(
         out: &mut capture2,
         reader: &mut reader2,
     };
-    let mut s2 = loaded_settings(config_path);
+    let mut s2 = config::defaults();
     let entries2: Vec<String> = vec!["https://a/1".to_string(), "https://b/2".to_string()];
     let mut stopper = {
         let attempts = Rc::clone(&attempts);
@@ -1911,9 +1903,6 @@ pub(super) fn section_batch(
     // answers multi_url's own repaint(value True), so the screen content
     // and the non-repaint falseness carry the same pin natively
     let reached = matches!(result1, Ok(ActOutcome::Repaint(true)));
-    if !(reached && multi_screen) {
-        eprintln!("act1-debug reached={reached} multi={multi_screen} text={text1:?}");
-    }
     c.check(
         "act 1 is multi url",
         reached && multi_screen,
@@ -1921,13 +1910,7 @@ pub(super) fn section_batch(
     );
 }
 
-pub(super) fn section_audit(
-    c: &mut Checker<'_>,
-    version: &str,
-    root: &str,
-    config_path: &str,
-    auto: Option<&str>,
-) {
+pub(super) fn section_audit(c: &mut Checker<'_>, version: &str, root: &str, auto: Option<&str>) {
     // F1/F2: junk hand-edited settings coerce at the boundary, never raise,
     // never reach argv, and never rewrite the file
     let mut junk = config::defaults();
@@ -1944,7 +1927,12 @@ pub(super) fn section_audit(
     );
     config::set(&mut junk, "audio_quality", Value::Str("banana".to_string()));
     config::set(&mut junk, "video_container", Value::Str("avi".to_string()));
-    let before = file_bytes(config_path);
+    // hermetic (P57): the file the coercion must never rewrite is a
+    // scratch sentinel, never the real settings file
+    let coerce_wt = mkdtemp(c, "ytsumrizer-coerce-");
+    let scratch_settings = resolve::py_path_join(&coerce_wt, "settings.json");
+    write_bytes(c, &scratch_settings, b"{}");
+    let before = file_bytes(&scratch_settings);
     config::coerce_settings(&mut junk);
     let junk_outdir = outdir_of(&junk, root, auto);
     let menu_rows = match ui::menu_items(&junk, &junk_outdir, cfg!(windows)) {
@@ -1979,12 +1967,13 @@ pub(super) fn section_audit(
         menu_rows.len() == 14,
         &format!("{}", menu_rows.len()),
     );
-    let after = file_bytes(config_path);
+    let after = file_bytes(&scratch_settings);
     c.check(
         "coerce never rewrites settings.json",
         before == after,
         &got_strs(&["settings.json"]),
     );
+    pyfs::rmtree_quiet(&coerce_wt);
 
     let mut q9 = config::defaults();
     config::set(&mut q9, "audio_quality", Value::Str("9".to_string()));
@@ -2026,8 +2015,9 @@ pub(super) fn section_audit(
         let mut which = |_cmd: &str| None::<String>;
         let shared = tty::SharedOut::new(capture.clone());
         let sink = shared.sink();
+        let platform = platform_name();
         let mut ctx = update::UpdateCtx {
-            platform: platform_name(),
+            platform: &platform,
             arch: arch_name(),
             self_path: "",
             root,
@@ -2062,8 +2052,8 @@ pub(super) fn section_audit(
 
     // F4: the second probe of the same binary must not spawn it again
     {
-        let scratch = mkdtemp("ytsumrizer-memo-");
-        let shim = memo_shim(&scratch);
+        let scratch = mkdtemp(c, "ytsumrizer-memo-");
+        let shim = memo_shim(c, &scratch);
         let mut cache = resolve::VersionCache::default();
         let mtime = resolve::mtime_seconds(&shim);
         let spawns: Rc<RefCell<i64>> = Rc::new(RefCell::new(0));
@@ -2123,7 +2113,12 @@ pub(super) fn section_audit(
     // python does not capture this act call, its message lands in the
     // report between the checks, so the port prints it the same way
     {
-        let before13 = file_bytes(config_path);
+        // hermetic (P57): the save sentinel is a scratch settings file
+        // handed to the world, never the real config file
+        let wt13 = mkdtemp(c, "ytsumrizer-item12-");
+        let scratch13 = resolve::py_path_join(&wt13, "settings.json");
+        write_bytes(c, &scratch13, b"{}");
+        let before13 = file_bytes(&scratch13);
         let mut s13 = config::defaults();
         // python's patched `read_esc` for this act call answers "" and
         // echoes nothing; the hold is a silent end-of-input here
@@ -2134,7 +2129,8 @@ pub(super) fn section_audit(
                 out,
                 reader: &mut noreader,
             };
-            let world = menu_world(version, root, false, false, None, auto);
+            let mut world = menu_world(version, root, false, false, None, auto);
+            world.config_path = &scratch13;
             let _outcome = menu::act(
                 "12",
                 &mut s13,
@@ -2146,9 +2142,10 @@ pub(super) fn section_audit(
         }
         c.check(
             "item 12 leaves the save to main_menu",
-            file_bytes(config_path) == before13,
+            file_bytes(&scratch13) == before13,
             &got_strs(&["item 12"]),
         );
+        pyfs::rmtree_quiet(&wt13);
     }
 
     // F10: wide code points count columns; the box row keeps its width
@@ -2192,7 +2189,7 @@ pub(super) fn got_timeouts(timeouts: &[u64]) -> String {
 }
 
 pub(super) fn section_archive(c: &mut Checker<'_>) {
-    let scratch = mkdtemp("ytsumrizer-extract-");
+    let scratch = mkdtemp(c, "ytsumrizer-extract-");
     let zip_dir = resolve::py_path_join(&scratch, "z");
     let tar_dir = resolve::py_path_join(&scratch, "t");
     let err_dir = resolve::py_path_join(&scratch, "e");
@@ -2207,7 +2204,7 @@ pub(super) fn section_archive(c: &mut Checker<'_>) {
         ),
         ("ffmpeg-9.0.2-essentials_build/bin/ffplay.exe", b"OTHER"),
     ]);
-    write_bytes(&blob_path, &zip_blob);
+    write_bytes(c, &blob_path, &zip_blob);
     let shared = tty::SharedOut::new(CaptureOut::default());
     let sink = shared.sink();
     let lifted = archive::extract_member(&blob_path, "zip", "ffmpeg.exe", &zip_dir, &sink);
@@ -2229,7 +2226,7 @@ pub(super) fn section_archive(c: &mut Checker<'_>) {
         "ffmpeg-n9.0-linux64-gpl-9.0/bin/ffmpeg",
         b"TARDATA" as &[u8],
     )]);
-    write_bytes(&tar_path, &tar_blob);
+    write_bytes(c, &tar_path, &tar_blob);
     let lifted_tar = archive::extract_member(&tar_path, "tar.xz", "ffmpeg", &tar_dir, &sink);
     let tar_ok = lifted_tar.is_some()
         && file_bytes(&resolve::py_path_join(&tar_dir, "ffmpeg")) == b"TARDATA";
@@ -2240,7 +2237,7 @@ pub(super) fn section_archive(c: &mut Checker<'_>) {
     );
 
     let bad_path = resolve::py_path_join(&scratch, "bad.zip");
-    write_bytes(&bad_path, b"this is not a zip");
+    write_bytes(c, &bad_path, b"this is not a zip");
     {
         // python prints the unreadable message straight into the report;
         // the port replays the sink capture into the report, which is
@@ -2260,7 +2257,7 @@ pub(super) fn section_archive(c: &mut Checker<'_>) {
 
     let miss_path = resolve::py_path_join(&scratch, "m.zip");
     let miss_blob = archive::zip_with(&[("ffmpeg-9.0.2/bin/ffplay.exe", b"x")]);
-    write_bytes(&miss_path, &miss_blob);
+    write_bytes(c, &miss_path, &miss_blob);
     c.check(
         "extract_member returns None when the binary is absent",
         archive::extract_member(&miss_path, "zip", "ffmpeg.exe", &err_dir, &sink).is_none(),
@@ -2273,7 +2270,7 @@ pub(super) fn section_archive(c: &mut Checker<'_>) {
     );
 
     // the ffmpeg-9 probe: --version rejected loudly, -version answers
-    let shim = probe_shim(&scratch);
+    let shim = probe_shim(c, &scratch);
     let mut cache = resolve::VersionCache::default();
     let mtime = resolve::mtime_seconds(&shim);
     let (version, rc) = resolve::probe_version(&shim, mtime, &mut cache, &mut |b, f| {

@@ -37,17 +37,20 @@ use sections::*;
 pub const EXPECTED_CHECKS: i64 = 186;
 
 /// The entry point: python's `selftest()` - the 186-check report, rc 0
-/// when all pass and rc 1 like python's return.
+/// when all pass and rc 1 like python's return. The context is hermetic
+/// (P57): sections assert against `config::defaults()` and the auto
+/// outdir answer is `None`, so a broken or unusual real settings file
+/// cannot change the gate. `config_path` is accepted for the call shape
+/// and deliberately not read.
 pub fn run_selftest(
     version: &str,
     root: &str,
-    config_path: &str,
+    _config_path: &str,
     image_path: &str,
     out: &mut dyn Out,
 ) -> i64 {
     let capture = CaptureOut::default();
     let mut c = Checker::new(out);
-    let auto = real_auto_outdir();
     let is_windows = cfg!(windows);
 
     // python's dispatch order: history, subs, args, progress, spinners,
@@ -56,23 +59,23 @@ pub fn run_selftest(
     // the audit set
     section_history(&mut c, &capture);
     section_subs(&mut c);
-    section_args(&mut c, root, config_path, auto.as_deref());
+    section_args(&mut c, root, None);
     section_progress(&mut c);
     section_spinners(&mut c, &capture);
-    section_args2(&mut c, root, auto.as_deref());
+    section_args2(&mut c, root, None);
     section_partials(&mut c);
     section_info_field(&mut c);
     section_misc(&mut c);
-    section_menu(&mut c, root, config_path, auto.as_deref(), is_windows);
+    section_menu(&mut c, root, None, is_windows);
     section_parsers(&mut c, root, image_path, is_windows);
     section_archive(&mut c);
     section_langs(&mut c);
     section_lang_input(&mut c);
-    section_item7(&mut c, version, root, config_path, auto.as_deref());
+    section_item7(&mut c, version, root, None);
     section_block(&mut c);
-    section_holds(&mut c, version, root, config_path, auto.as_deref());
-    section_batch(&mut c, version, root, config_path, auto.as_deref());
-    section_audit(&mut c, version, root, config_path, auto.as_deref());
+    section_holds(&mut c, version, root, None);
+    section_batch(&mut c, version, root, None);
+    section_audit(&mut c, version, root, None);
 
     let count = c.count;
     let failed = c.fails.len() as i64;

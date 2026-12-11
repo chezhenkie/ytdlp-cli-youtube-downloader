@@ -214,8 +214,8 @@ impl net::HttpRt for DeadHttp {
     }
 }
 
-pub(super) fn platform_name() -> &'static str {
-    if cfg!(windows) { "windows" } else { "linux" }
+pub(super) fn platform_name() -> String {
+    resolve::host_platform()
 }
 
 pub(super) fn arch_name() -> &'static str {
@@ -242,10 +242,7 @@ pub(super) fn py_value(v: Option<&Value>) -> String {
 
 /// python `repr` of a small tuple of strings: `('a', 'b')`.
 pub(super) fn got_strs(values: &[&str]) -> String {
-    let parts: Vec<String> = values
-        .iter()
-        .map(|v| format!("'{}'", pytext::py_repr_str(v)))
-        .collect();
+    let parts: Vec<String> = values.iter().map(|v| pytext::py_repr_str(v)).collect();
     format!("({})", parts.join(", "))
 }
 
@@ -253,7 +250,7 @@ pub(super) fn got_strs(values: &[&str]) -> String {
 pub(super) fn got_list<S: AsRef<str>>(values: &[S]) -> String {
     let parts: Vec<String> = values
         .iter()
-        .map(|v| format!("'{}'", pytext::py_repr_str(v.as_ref())))
+        .map(|v| pytext::py_repr_str(v.as_ref()))
         .collect();
     format!("[{}]", parts.join(", "))
 }
@@ -293,15 +290,24 @@ pub(super) fn strip_ansi(text: &str) -> String {
 // -------------------------------------------------------- scratch dirs
 
 /// python `tempfile.mkdtemp(prefix=...)` into the system temp dir.
-pub(super) fn mkdtemp(prefix: &str) -> String {
+/// A fixture failure records a failed check (the shape-error path
+/// `argv_of` already uses) and answers an empty path, so the run
+/// finishes with a FAIL summary instead of a panic (P62).
+pub(super) fn mkdtemp(c: &mut Checker<'_>, prefix: &str) -> String {
     let base = std::env::temp_dir().to_string_lossy().into_owned();
-    pyfs::mkdtemp(prefix, &base).expect("selftest: mkdtemp failed")
+    match pyfs::mkdtemp(prefix, &base) {
+        Ok(path) => path,
+        Err(error) => {
+            c.check("mkdtemp fixture error", false, &format!("{error}"));
+            String::new()
+        }
+    }
 }
 
-pub(super) fn write_bytes(path: &str, bytes: &[u8]) {
-    File::create(path)
-        .and_then(|mut f| f.write_all(bytes))
-        .expect("selftest: fixture write failed");
+pub(super) fn write_bytes(c: &mut Checker<'_>, path: &str, bytes: &[u8]) {
+    if let Err(error) = File::create(path).and_then(|mut f| f.write_all(bytes)) {
+        c.check("fixture write error", false, &format!("{error}"));
+    }
 }
 
 pub(super) fn file_bytes(path: &str) -> Vec<u8> {
@@ -309,13 +315,15 @@ pub(super) fn file_bytes(path: &str) -> Vec<u8> {
 }
 
 /// Backdates a file's mtime so `clean_partials` reads it as stale.
-pub(super) fn set_mtime_back(path: &str, secs: f64) {
-    let file = File::options()
+pub(super) fn set_mtime_back(c: &mut Checker<'_>, path: &str, secs: f64) {
+    let mtime = std::time::SystemTime::now() - std::time::Duration::from_secs_f64(secs);
+    let result = File::options()
         .write(true)
         .open(path)
-        .expect("selftest: reopen");
-    let mtime = std::time::SystemTime::now() - std::time::Duration::from_secs_f64(secs);
-    file.set_modified(mtime).expect("selftest: set_modified");
+        .and_then(|file| file.set_modified(mtime));
+    if let Err(error) = result {
+        c.check("fixture mtime error", false, &format!("{error}"));
+    }
 }
 
 /// The names in a folder (the untouched-listing assertion).
@@ -386,24 +394,6 @@ pub(super) fn argv_of(
     }
 }
 
-/// The real auto-outdir answer (python's fresh memo after
-/// `_outdir_cache.clear()`): the real environment, home and - on
-/// windows - the registry folders.
-pub(super) fn real_auto_outdir() -> Option<String> {
-    let env = resolve::env_map_from_process();
-    let home = resolve::home_from_env(&env).unwrap_or_default();
-    let (win_desktop, win_downloads) = shell_folders(&env);
-    resolve::auto_outdir_lookup(
-        cfg!(windows),
-        win_desktop.as_deref(),
-        win_downloads.as_deref(),
-        &home,
-        &env,
-    )
-    .ok()
-    .flatten()
-}
-
 /// The real settings or the defaults fallback (python's
 /// `load_settings()` is silent; the boot notes print elsewhere).
 pub(super) fn loaded_settings(config_path: &str) -> Obj {
@@ -425,11 +415,12 @@ pub(super) fn outdir_of(s: &Obj, root: &str, auto: Option<&str>) -> String {
 /// The ffmpeg-probe shim of python's check: `--version` prints its
 /// banner to stderr and exits 2880417800, `-version` answers rc 0 -
 /// the exact ffmpeg-9 bug this pin survives (the 2026 code shipped).
-pub(super) fn probe_shim(dir: &str) -> String {
+pub(super) fn probe_shim(c: &mut Checker<'_>, dir: &str) -> String {
     let name = if cfg!(windows) { "ff9.bat" } else { "ff9.sh" };
     let path = resolve::py_path_join(dir, name);
     if cfg!(windows) {
         write_bytes(
+            c,
             &path,
             concat!(
                 "@echo off\r\n",
@@ -441,6 +432,7 @@ pub(super) fn probe_shim(dir: &str) -> String {
         );
     } else {
         write_bytes(
+            c,
             &path,
             concat!(
                 "#!/bin/sh\n",
@@ -461,7 +453,7 @@ pub(super) fn probe_shim(dir: &str) -> String {
 /// A cheap spawnable that answers `--version` with one line (python's
 /// `sys.executable --version` in the F4 memo check has no native twin;
 /// the shim is the guaranteed rc-0 answer).
-pub(super) fn memo_shim(dir: &str) -> String {
+pub(super) fn memo_shim(c: &mut Checker<'_>, dir: &str) -> String {
     let name = if cfg!(windows) {
         "probe.bat"
     } else {
@@ -469,9 +461,9 @@ pub(super) fn memo_shim(dir: &str) -> String {
     };
     let path = resolve::py_path_join(dir, name);
     if cfg!(windows) {
-        write_bytes(&path, b"@echo off\r\necho shim probe 2026.10.16\r\n");
+        write_bytes(c, &path, b"@echo off\r\necho shim probe 2026.10.16\r\n");
     } else {
-        write_bytes(&path, b"#!/bin/sh\necho shim probe 2026.10.16\n");
+        write_bytes(c, &path, b"#!/bin/sh\necho shim probe 2026.10.16\n");
         make_executable(&path);
     }
     path
