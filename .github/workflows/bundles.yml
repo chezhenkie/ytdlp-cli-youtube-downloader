@@ -750,10 +750,12 @@ jobs:
           test ! -e "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-x64.exe"
           test -f "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-linux-x64"
           bin="dist/run/ytsumrizer-v$ver/ytsumrizer"
-          file "$bin"
-          if ! file "$bin" | grep -Eq 'statically linked|static-pie'; then
-            echo "not a static build - refusing"; exit 1
-          fi
+          for f in "$bin" "dist/run/ytsumrizer-v$ver/bin/srtstripper" "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-linux-x64"; do
+            file "$f"
+            if ! file "$f" | grep -Eq 'statically linked|static-pie'; then
+              echo "not a static build - refusing: $f"; exit 1
+            fi
+          done
           if tar -tzf "dist/ytsumrizer-v$ver-linux-musl.tar.gz" | grep -q 'bin/yt-dlp'; then
             echo "the musl bundle must not carry yt-dlp"; exit 1
           fi
@@ -834,10 +836,12 @@ jobs:
           test ! -e "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-x64.exe"
           test -f "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-linux-arm64"
           bin="dist/run/ytsumrizer-v$ver/ytsumrizer"
-          file "$bin"
-          if ! file "$bin" | grep -Eq 'statically linked|static-pie'; then
-            echo "not a static build - refusing"; exit 1
-          fi
+          for f in "$bin" "dist/run/ytsumrizer-v$ver/bin/srtstripper" "dist/run/ytsumrizer-v$ver/resources/foton-md-html-converter-linux-arm64"; do
+            file "$f"
+            if ! file "$f" | grep -Eq 'statically linked|static-pie'; then
+              echo "not a static build - refusing: $f"; exit 1
+            fi
+          done
           if tar -tzf "dist/ytsumrizer-v$ver-linux-arm64-musl.tar.gz" | grep -q 'bin/yt-dlp'; then
             echo "the musl bundle must not carry yt-dlp"; exit 1
           fi
