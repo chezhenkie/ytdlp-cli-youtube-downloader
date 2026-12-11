@@ -11,7 +11,7 @@ use crate::config::{self, Obj, Value};
 use crate::pyfs;
 use crate::pytext::{py_repr_str, py_rstrip, py_split_ws, py_strip};
 use crate::resolve::{self, ShapeKind};
-use crate::term::{self, A_AMBER, ascii_safe, c};
+use crate::term::{self, A_AMBER, FRAME_WIDTH, ascii_safe, c, cut_to_width, dwidth};
 use crate::tty::{self, Out, ReadOutcome, Reader, SharedSink, Stage};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -381,37 +381,6 @@ fn sub_code(name: &str) -> String {
     }
 }
 
-/// The media title out of yt-dlp's `[download] Destination:` line: the
-/// last path component without the extension, and without the
-/// `.f<format>` suffix a chosen stream of a merge carries, so both
-/// streams of one file answer the same name. Wording that is not the
-/// destination line answers None and keeps feeding the live progress.
-fn destination_title(body: &str) -> Option<String> {
-    let path = body.strip_prefix("Destination:")?.trim();
-    if path.is_empty() {
-        return None;
-    }
-    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    let mut stem = match name.rfind('.') {
-        Some(i) if i > 0 => &name[..i],
-        _ => name,
-    };
-    if let Some(i) = stem.rfind('.') {
-        let suffix = &stem[i + 1..];
-        if let Some(digits) = suffix.strip_prefix('f')
-            && !digits.is_empty()
-            && digits.chars().all(|ch| ch.is_ascii_digit())
-        {
-            stem = &stem[..i];
-        }
-    }
-    if stem.is_empty() {
-        None
-    } else {
-        Some(ascii_safe(stem))
-    }
-}
-
 /// Receive one pump completion by `deadline` (P27): the send is the
 /// pump thread's last act, so receiving it joins the thread without
 /// holding its handle.
@@ -495,14 +464,8 @@ pub fn run_download(
                 // remote progress text: controls stripped before it is
                 // colored or painted (P05), unicode titles keep their text
                 let body = term::control_safe(&py_split_ws(rest).join(" "));
-                if body.starts_with("Destination:")
-                    && let Some(handle) = &live
-                    && let Some(title) = destination_title(&body)
-                {
-                    // the file yt-dlp resolved, painted above the spinner
-                    handle.set_title(&title);
-                }
-                // no Destination flash: it would replace the spinner
+                // no Destination flash and no title line: the resolved
+                // name reaches the screen once, in the verdict line
                 if !body.is_empty()
                     && !body.starts_with("Destination:")
                     && let Some(handle) = &live
@@ -1097,8 +1060,32 @@ fn preflight(s: &Obj, ctx: &mut DownloadCtx, kind: &str) -> Result<(String, Opti
     Ok((binary, ffdir))
 }
 
+/// The frame every stage-adjacent line stays inside: the dashed
+/// rule width, or the console minus its spare column when narrower.
+fn frame_budget() -> i64 {
+    tty::terminal_size_stdout()
+        .map(|(columns, _)| (columns - 1).min(FRAME_WIDTH))
+        .unwrap_or(FRAME_WIDTH)
+}
+
+/// `text` cut to `field` columns with an ellipsis past the cut.
+fn capped(text: &str, field: i64) -> String {
+    if field < 1 {
+        return String::new();
+    }
+    if dwidth(text) <= field {
+        return text.to_string();
+    }
+    if field < 4 {
+        return cut_to_width(text, field);
+    }
+    format!("{}...", cut_to_width(text, field - 3))
+}
+
 /// The saved file line after a zero-exit media run: the newest fresh file
 /// in the output folder, or the folder itself when nothing is fresh.
+/// Both lines stay inside the frame; the done line keeps its size by
+/// cutting only the name.
 fn report_saved(ctx: &DownloadCtx, outdir: &str, started: f64) {
     match newest_since_skipping(
         outdir,
@@ -1106,20 +1093,25 @@ fn report_saved(ctx: &DownloadCtx, outdir: &str, started: f64) {
         2.0,
         &["description", "txt", "srt", "vtt", "ass", "ssa"],
     ) {
-        None => print_out(&ctx.sink, &format!("saved to {outdir}")),
+        None => print_out(
+            &ctx.sink,
+            &capped(&format!("saved to {outdir}"), frame_budget()),
+        ),
         Some(path) => {
             let name = std::path::Path::new(&path)
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| path.clone());
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let suffix = format!(" ({:.0}MB)", size as f64 / 1048576.0);
+            let field = frame_budget() - 11 - dwidth(&suffix);
             print_out(
                 &ctx.sink,
                 &format!(
-                    "{} done - {} ({:.0}MB)",
+                    "{} done - {}{}",
                     c(ctx.use_color, A_AMBER, "..."),
-                    ascii_safe(&name),
-                    size as f64 / 1048576.0
+                    capped(&ascii_safe(&name), field),
+                    suffix
                 ),
             );
         }
@@ -2747,6 +2739,17 @@ mod tests {
     }
 
     #[test]
+    fn capped_cuts_names_to_the_field() {
+        assert_eq!(capped("short.mp4", 20), "short.mp4");
+        assert_eq!(
+            capped("a very long file name indeed.mp4", 20),
+            "a very long file ..."
+        );
+        assert_eq!(capped("abcdef", 3), "abc");
+        assert_eq!(capped("abcdef", 0), "");
+    }
+
+    #[test]
     fn run_download_scrapes_output_and_picks_the_error_line() {
         let stdout = b"[download] Destination: out/video.mp4\n\
                        [download]   5.0% of 1.50MiB at 2.34MiB/s ETA 00:12\n\
@@ -2780,8 +2783,6 @@ mod tests {
             stage.live().as_deref(),
             Some("5.0% of 1.50MiB at 2.34MiB/s ETA 00:12")
         );
-        // the Destination line feeds the title line, not the progress line
-        assert_eq!(stage.title().as_deref(), Some("video"));
         assert_eq!(kill_count.get(), 0);
     }
 
@@ -3005,32 +3006,6 @@ mod tests {
         assert!(
             live.contains("5.0%"),
             "the progress sample survives: {live:?}"
-        );
-    }
-
-    /// The title line comes from the Destination path: the extension and
-    /// the `.fNNN` stream suffix are dropped, so both streams of a merge
-    /// answer the same name; other bodies keep feeding the progress line.
-    #[test]
-    fn destination_title_reads_the_media_name() {
-        assert_eq!(
-            destination_title("Destination: out/My Video [abc].f137.mp4").as_deref(),
-            Some("My Video [abc]")
-        );
-        assert_eq!(
-            destination_title("Destination: C:\\dl\\A.B.f251.webm").as_deref(),
-            Some("A.B")
-        );
-        assert_eq!(
-            destination_title("Destination: out/Title.mp4").as_deref(),
-            Some("Title")
-        );
-        assert_eq!(destination_title("Destination:"), None);
-        assert_eq!(destination_title("  12.0% of 1MiB"), None);
-        // console-safe like every other yt-dlp line (NFR-6)
-        assert_eq!(
-            destination_title("Destination: out/Caf\u{e9} \u{2014} live.mp4").as_deref(),
-            Some("Caf? - live")
         );
     }
 

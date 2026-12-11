@@ -70,6 +70,63 @@ pub fn cut_to_width(text: &str, maxw: i64) -> String {
     out
 }
 
+/// The frame every stage-adjacent line stays inside: the dashed
+/// rule width (menu WIDTH + 2). Nothing the stage prints passes it,
+/// in any console; a narrower console clips at its own edge instead.
+pub const FRAME_WIDTH: i64 = 66;
+
+/// `text` cut to maxw columns for painting inside the frame: ANSI
+/// sequences pass through at zero width, and a cut that dropped
+/// colored text ends with a reset so nothing after the line
+/// inherits the color.
+pub fn frame_clip(text: &str, maxw: i64) -> String {
+    if maxw < 1 {
+        return String::new();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut w: i64 = 0;
+    let mut saw_sgr = false;
+    let mut cut = false;
+    let mut chars = text.char_indices();
+    while let Some((i, ch)) = chars.next() {
+        if ch == '\x1b' {
+            let start = i;
+            let mut end = i + ch.len_utf8();
+            match chars.next() {
+                Some((j, '[')) => {
+                    end = j + 1;
+                    for (j, c) in chars.by_ref() {
+                        end = j + c.len_utf8();
+                        if ('\x40'..='\x7e').contains(&c) {
+                            if c == 'm' {
+                                saw_sgr = true;
+                            }
+                            break;
+                        }
+                    }
+                }
+                Some((j, c)) => {
+                    end = j + c.len_utf8();
+                }
+                None => {}
+            }
+            out.push_str(&text[start..end]);
+            continue;
+        }
+        let cw = dwidth(&text[i..i + ch.len_utf8()]);
+        if w + cw > maxw {
+            cut = true;
+            break;
+        }
+        out.push(ch);
+        w += cw;
+    }
+    if cut && saw_sgr {
+        out.push_str("\x1b[0m");
+    }
+    out
+}
+
 /// Longest suffix of `text` whose display width is <= maxw.
 pub fn tail_to_width(text: &str, maxw: i64) -> String {
     let mut out: Vec<char> = Vec::new();
@@ -762,6 +819,24 @@ mod tests {
             wide.repeat(3)
         );
         assert_eq!(tail_to_width("ab", 1), "b");
+    }
+
+    #[test]
+    fn frame_clip_cuts_at_width_with_ansi_passthrough() {
+        assert_eq!(frame_clip("abcdef", 4), "abcd");
+        assert_eq!(frame_clip("abc", 4), "abc");
+        assert_eq!(frame_clip("abcdef", 0), "");
+        let colored = "\x1b[38;5;214m12.3%\x1b[0m of 1.50MiB at 2.34MiB/s ETA 00:12";
+        assert_eq!(
+            frame_clip(colored, 10),
+            "\x1b[38;5;214m12.3%\x1b[0m of 1\x1b[0m"
+        );
+        assert_eq!(
+            frame_clip(colored, 3),
+            "\x1b[38;5;214m12.\x1b[0m",
+            "a cut inside colored text closes with a reset"
+        );
+        assert_eq!(frame_clip("\u{5bbd}\u{5bbd}x", 3), "\u{5bbd}");
     }
 
     #[test]

@@ -24,8 +24,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::term::{
-    A_GREY, DOTS, FRAME_SECS, Spinner, c, control_safe, cut_to_width, dwidth, flat_frames,
-    flat_freeze, plain_cells, render_cells,
+    DOTS, FRAME_SECS, FRAME_WIDTH, Spinner, dwidth, flat_frames, flat_freeze, frame_clip,
+    plain_cells, render_cells,
 };
 
 /// Locking that ignores poisoning: a panicking writer must not take the
@@ -1313,9 +1313,6 @@ fn floor_percent(text: &str, floor: u32) -> String {
 
 struct StageState {
     live: Option<String>,
-    /// The media name the pump read from yt-dlp; printed once above the
-    /// moving line.
-    title: Option<String>,
     stop: bool,
 }
 
@@ -1356,7 +1353,6 @@ impl Stage {
             use_color,
             state: Arc::new(Mutex::new(StageState {
                 live: None,
-                title: None,
                 stop: false,
             })),
             signal: Arc::new(Condvar::new()),
@@ -1414,7 +1410,21 @@ impl Stage {
                     let mut out = lock(&sink);
                     let frame = &frames[i % count];
                     i += 1;
-                    out.write(&format!("\r\x1b[K{} {}", render_cells(frame), label));
+                    let rendered = render_cells(frame);
+                    // cut the label to the frame (the dashed rule
+                    // width, or the console minus its spare column
+                    // when narrower; frame and one space aside) so
+                    // the stage row never wraps and never crosses
+                    // the frame the menu draws
+                    let label = match terminal_size_stdout() {
+                        Some((columns, _)) => {
+                            let frame_w: i64 = frame.iter().map(|(cell, _)| dwidth(cell)).sum();
+                            let limit = (columns - 1).min(FRAME_WIDTH);
+                            frame_clip(&label, limit - frame_w - 1)
+                        }
+                        None => label,
+                    };
+                    out.write(&format!("\r\x1b[K{rendered} {label}"));
                     out.flush();
                 }
                 // the wait is the tick: a progress line never advances a
@@ -1450,8 +1460,6 @@ impl Stage {
     pub fn live_handle(&self) -> StageLive {
         StageLive {
             state: Arc::clone(&self.state),
-            sink: Arc::clone(&self.sink),
-            use_color: self.use_color,
         }
     }
 
@@ -1459,12 +1467,6 @@ impl Stage {
     /// after the pump threads joined).
     pub fn live(&self) -> Option<String> {
         lock(&self.state).live.clone()
-    }
-
-    /// The last media name published to the stage (tests read it back
-    /// after the pump threads joined).
-    pub fn title(&self) -> Option<String> {
-        lock(&self.state).title.clone()
     }
 
     pub fn done(&mut self, text: Option<&str>) {
@@ -1481,11 +1483,18 @@ impl Stage {
         };
         let mut out = lock(&self.sink);
         if self.use_color {
-            out.write(&format!(
-                "\r\x1b[K{} {}\n",
-                render_cells(&self.freeze),
-                final_text
-            ));
+            // the verdict is clipped to the frame like every stage
+            // line, so no frozen line crosses it either
+            let freeze = render_cells(&self.freeze);
+            let freeze_w: i64 = self.freeze.iter().map(|(cell, _)| dwidth(cell)).sum();
+            let shown = match terminal_size_stdout() {
+                Some((columns, _)) => {
+                    let limit = (columns - 1).min(FRAME_WIDTH);
+                    frame_clip(&final_text, limit - freeze_w - 1)
+                }
+                None => final_text.clone(),
+            };
+            out.write(&format!("\r\x1b[K{freeze} {shown}\n"));
         } else {
             out.write(&format!("{} {}\n", plain_cells(&self.freeze), final_text));
         }
@@ -1513,8 +1522,6 @@ impl Stage {
 /// (the download pump threads).
 pub struct StageLive {
     state: Arc<Mutex<StageState>>,
-    sink: SharedSink,
-    use_color: bool,
 }
 
 impl StageLive {
@@ -1523,50 +1530,6 @@ impl StageLive {
     pub fn set(&self, text: Option<String>) {
         lock(&self.state).live = text;
     }
-
-    /// The media name yt-dlp resolved for the file it fetches. The line
-    /// prints above the moving stage line: the progress line is cleared
-    /// and the title written in its place, then the animator's next frame
-    /// repaints under it. A repeated name (the second stream of a merge,
-    /// or the same title again) prints nothing. The name is cut to the
-    /// console width so a long title cannot wrap into the progress line.
-    pub fn set_title(&self, title: &str) {
-        // remote text: controls stripped before the width cut, so no
-        // escape sequence reaches the paint and widths stay honest
-        let title = control_safe(title);
-        {
-            let mut state = lock(&self.state);
-            if state.stop || state.title.as_deref() == Some(title.as_str()) {
-                return;
-            }
-            state.title = Some(title.clone());
-        }
-        let shown = fit_title(&title, terminal_size_stdout());
-        let mut out = lock(&self.sink);
-        if self.use_color {
-            out.write("\r\x1b[K");
-        }
-        out.write(&format!("  {}\n", c(self.use_color, A_GREY, &shown)));
-        out.flush();
-    }
-}
-
-/// The title as the stage prints it: one line, cut to the console width
-/// with an ellipsis, so a long name never wraps and mixes with the
-/// progress line underneath. Two leading spaces and one spare column are
-/// the margin; without a console size the name is printed whole.
-fn fit_title(title: &str, terminal: Option<(i64, i64)>) -> String {
-    let Some((columns, _)) = terminal else {
-        return title.to_string();
-    };
-    let maxw = columns - 3;
-    if maxw < 4 {
-        return String::new();
-    }
-    if dwidth(title) <= maxw {
-        return title.to_string();
-    }
-    format!("{}...", cut_to_width(title, maxw - 3))
 }
 
 /// A dropped Stage stops its spin thread and joins it (P43): no frame
@@ -1608,7 +1571,10 @@ pub fn spinner_stage(text: &str, spinner: &Spinner, use_color: bool, sink: Share
         text,
         spinner.frames.clone(),
         spinner.tick,
-        spinner.freeze.clone(),
+        // every verdict freezes to the shared ... frame, whatever face
+        // the spinner showed while running, so verdict text always
+        // starts at the same column as every other stage's
+        flat_freeze("...", 214),
         use_color,
         sink,
     )
@@ -2057,78 +2023,17 @@ mod tests {
         assert_eq!(rec.flush_count(), 1);
     }
 
-    /// The media title prints once above the moving line; the line itself
-    /// stays the stage's, and a repeated name prints nothing.
+    /// Every verdict freezes to the shared ... frame, whatever face
+    /// the running spinner used, so verdict text always starts at
+    /// the same column as every other stage's.
     #[test]
-    fn stage_title_prints_above_the_progress_line() {
+    fn spinner_stage_verdict_freezes_to_dots() {
         let rec = RecordingOut::default();
         let sink: SharedSink = Arc::new(Mutex::new(rec.clone()));
-        let frames = flat_frames(&lines(&["...", ">>"]), 214);
-        let freeze = flat_freeze("...", 214);
-        let mut stage = Stage::new(
-            "downloading",
-            frames,
-            0.001,
-            freeze,
-            true,
-            Arc::clone(&sink),
-        );
-        stage.start();
-        let live = stage.live_handle();
-        live.set(Some("12.0% of 1MiB".to_string()));
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        live.set_title("My Video");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        live.set_title("My Video");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        stage.done(Some("finished"));
-        let text = rec.text();
-        assert_eq!(
-            text.matches("My Video").count(),
-            1,
-            "the same name prints once: {text}"
-        );
-        assert!(
-            text.contains("\r\x1b[K  \x1b[38;5;250mMy Video\x1b[0m\n"),
-            "the title is a whole grey line: {text}"
-        );
-        assert_eq!(stage.title().as_deref(), Some("My Video"));
-        let title_at = text.find("My Video").expect("title line");
-        assert!(
-            title_at < text.find("finished").expect("final line"),
-            "the title lands before the verdict: {text}"
-        );
-    }
-
-    /// Off color the title is a plain line with no rewrite prefix.
-    #[test]
-    fn stage_title_without_color_is_a_plain_line() {
-        let rec = RecordingOut::default();
-        let sink: SharedSink = Arc::new(Mutex::new(rec.clone()));
-        let frames = flat_frames(&lines(&["..."]), 214);
-        let freeze = flat_freeze("...", 214);
-        let stage = Stage::new("preflight", frames, 0.001, freeze, false, Arc::clone(&sink));
-        stage.live_handle().set_title("My Video");
-        assert_eq!(rec.text(), "  My Video\n");
-        assert_eq!(rec.flush_count(), 1);
-    }
-
-    /// P05: a remote title carrying an OSC escape and BEL/CR paints as
-    /// one plain line with no ESC byte.
-    #[test]
-    fn stage_title_strips_control_bytes_from_remote_names() {
-        let rec = RecordingOut::default();
-        let sink: SharedSink = Arc::new(Mutex::new(rec.clone()));
-        let frames = flat_frames(&lines(&["..."]), 214);
-        let freeze = flat_freeze("...", 214);
-        let stage = Stage::new("preflight", frames, 0.001, freeze, false, Arc::clone(&sink));
-        stage
-            .live_handle()
-            .set_title("Bad\x1b]52;c;evil\x07 Title\rSecond");
-        let text = rec.text();
-        assert_eq!(text, "  Bad]52;c;evil TitleSecond\n", "one line: {text:?}");
-        assert!(!text.contains('\x1b'), "no escape byte: {text:?}");
-        assert!(!text.contains('\x07'), "no BEL byte: {text:?}");
+        let spinner = &crate::term::spinners()[5];
+        let mut stage = spinner_stage("downloading", spinner, false, Arc::clone(&sink));
+        stage.done(Some("downloading - finished"));
+        assert_eq!(rec.text(), "... downloading - finished\n");
     }
 
     /// P07: a closed pty master ends the raw read as Eof (the menu
@@ -2167,21 +2072,6 @@ mod tests {
             .expect("the raw read ends when the pty closes");
         reader.join().unwrap();
         assert_eq!(outcome, ReadOutcome::Eof);
-    }
-
-    /// A long name is cut to the console width with an ellipsis, so the
-    /// title line never wraps into the progress line.
-    #[test]
-    fn stage_title_fits_the_console_width() {
-        let long = "The Market Expects a Fed Rate Hike and a Wall Street Veteran Disagrees";
-        assert_eq!(fit_title("Short", Some((40, 20))), "Short");
-        let fitted = fit_title(long, Some((40, 20)));
-        assert_eq!(fitted, format!("{}...", cut_to_width(long, 34)));
-        assert!(2 + dwidth(&fitted) < 40, "line fits: {fitted:?}");
-        assert_eq!(fit_title(long, None), long, "no size, no cut");
-        let wide = "\u{5bbd}".repeat(30);
-        let fitted = fit_title(&wide, Some((20, 10)));
-        assert!(2 + dwidth(&fitted) < 20, "wide chars fit: {fitted:?}");
     }
 
     /// The live percentage comes from the digits left of the first `%`;
