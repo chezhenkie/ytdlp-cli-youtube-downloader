@@ -2,7 +2,7 @@
 
 Status: in progress at Step 4. Frozen inputs: `audit/audit-ytsumrizer-code-v2.16.1.md` and `audit/audit-ytsumrizer-plan-v2.16.1.md` at 5cdb731. This record was opened mid-Step 4 from those inputs; new audits open it at Step 0 and write findings into it directly. Ticks land here per batch with the fix commit; the handoff and other documents point here instead of restating item state. At Step 5 every line stands ticked and the record becomes immutable.
 
-Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P37 (43 findings). Open: 45 accepted findings under 42 items (P38 on).
+Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 execution items, 8 recorded risks, 11 rejected. Ticked fixed: P01-P52 (54 findings). Open: 34 accepted findings under 31 items (P53 on).
 
 ## High (1)
 
@@ -56,25 +56,25 @@ Totals: 107 findings (1 High, 26 Medium, 75 Low, 5 Note): 88 accepted under 77 e
 - [x] F25 - Subtitle language entries enter a yt-dlp regex unescaped - recorded risk P35, not fixed by decision
 - [x] F26 - Settings parse is quadratic and unbounded - fixed P36 2dfb5ba
 - [x] F27 - `negative_number` accepts `-` plus vacuous digit runs - fixed P37 ce5a337
-- [ ] F28 - A bare scheme is accepted as a URL - open P38
+- [x] F28 - A bare scheme is accepted as a URL - fixed P38 6558f03
 - [x] F29 - `header_lines` panics on a long version string - recorded risk P39, not fixed by decision
-- [ ] F30 - Escape mid-action commits earlier mutations; EOF drops them - open P40
-- [ ] F31 - Item-7 cursor rewind undercounts multiple verdict lines - open P41
-- [ ] F32 - Startup check/save failure aborts the menu before the first prompt - open P42
-- [ ] F33 - `Stage::drop` does not join the animator thread - open P43
+- [x] F30 - Escape mid-action commits earlier mutations; EOF drops them - fixed P40 8fede29
+- [x] F31 - Item-7 cursor rewind undercounts multiple verdict lines - fixed P41 0429fac
+- [x] F32 - Startup check/save failure aborts the menu before the first prompt - fixed P42 b5fde43
+- [x] F33 - `Stage::drop` does not join the animator thread - fixed P43 973444d
 - [x] F34 - `ascii_safe` passes ASCII control characters through and has no caller in this set - fixed P05 6b2c031
-- [ ] F35 - LineEdit backspace assumes width-1 characters; `hold` discards EOF/Escape - open P44
+- [x] F35 - LineEdit backspace assumes width-1 characters; `hold` discards EOF/Escape - fixed P44 30c7f51
 - [x] F36 - Windows console write ignores its 64k limit and all errors - recorded risk P45, not fixed by decision
-- [ ] F37 - Windows clipboard returns `Some("")` for empty text, against its doc, and the file has no tests - open P46
+- [x] F37 - Windows clipboard returns `Some("")` for empty text, against its doc, and the file has no tests - fixed P46 2250736
 - [x] F44 - Crafted asset name becomes a filesystem path without separator validation - recorded risk P47, not fixed by decision
 - [x] F45 - Windows `which` searches the current directory first and accepts script extensions - rejected: deliberate, documented parity
 - [x] F46 - Converter lookup walks every ancestor's `resources/` folder - rejected: accepted risk by decision
-- [ ] F47 - Predictable staging names: `.part` follows symlinks; `mkdtemp` is umask-mode - open P48
+- [x] F47 - Predictable staging names: `.part` follows symlinks; `mkdtemp` is umask-mode - fixed P48 3b6bf1b
 - [x] F48 - Probe timeout/error returns leak the reader threads - fixed P09 a0465d6
-- [ ] F49 - A missing saved ffmpeg file can make its parent the "ffmpeg dir" - open P49
+- [x] F49 - A missing saved ffmpeg file can make its parent the "ffmpeg dir" - fixed P49 89ea395
 - [x] F50 - `pyfs::replace` doc does not match the Windows implementation; embedded NUL truncates - recorded risk P50, not fixed by decision
-- [ ] F51 - Recursive `rmtree_quiet` can overflow the stack and silently skip non-UTF8 names - open P51
-- [ ] F52 - Small/shim-level defects grouped by file - open P52
+- [x] F51 - Recursive `rmtree_quiet` can overflow the stack and silently skip non-UTF8 names - fixed P51 bda7070
+- [x] F52 - Small/shim-level defects grouped by file - fixed P52 94f6099
 - [ ] F56 - The 100-run hygiene test passes when its stand-in is missing - open P53
 - [ ] F57 - Release-digest test silently passes with no artifacts - open P54
 - [ ] F58 - Selftest checks that compare code against itself, or assert constants - open P55
