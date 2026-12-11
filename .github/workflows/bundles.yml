@@ -225,15 +225,17 @@ jobs:
           $m = [regex]::Match((Get-Content rust-src/Cargo.toml -Raw), '(?m)^version = "([^"]+)"')
           $ver = $m.Groups[1].Value
           $setup = "dist/ytsumrizer-v$ver-windows-setup.exe"
-          $tdir = "$PWD\inst-test\ytsumrizer"
+          $tdir = "$env:LOCALAPPDATA\Programs\ytsumrizer"
           # canonical separator form for the registry-value comparisons below;
           # the registry may carry either form
           $tdirN = $tdir.Replace('/', '\')
-          # seed two duplicates of the target entry into the raw value (percent
-          # variables stay unexpanded); the first install collapses them to one and
-          # the second must not append another
+          # seed two duplicates of the target entry and its expand-var form
+          # into the raw value (percent variables stay unexpanded); the first
+          # install collapses them to one absolute entry and the second must
+          # not append another
           $raw = (Get-Item "HKCU:\Environment").GetValue("Path", $null, "DoNotExpandEnvironmentNames")
-          Set-ItemProperty -Path "HKCU:\Environment" -Name Path -Value "$raw;$tdirN;$tdirN" -Type ExpandString
+          $expandEntry = '%LOCALAPPDATA%\Programs\ytsumrizer'
+          Set-ItemProperty -Path "HKCU:\Environment" -Name Path -Value "$raw;$tdirN;$tdirN;$expandEntry" -Type ExpandString
           function Count-PathEntry([string]$Path, [string]$Entry) {
             $target = $Entry.Replace('/', '\').TrimEnd('\').ToUpperInvariant()
             return @(($Path -split ';') | Where-Object {
@@ -276,16 +278,19 @@ jobs:
           Remove-Item -Recurse -Force $mdDir
           $pathNow = (Get-Item "HKCU:\Environment").GetValue("Path", $null, "DoNotExpandEnvironmentNames")
           if ((Count-PathEntry $pathNow $tdirN) -ne 1) { Write-Host "HKCU Path after install: $pathNow"; throw "PATH entry count after install: $(Count-PathEntry $pathNow $tdirN)" }
+          if ((Count-PathEntry $pathNow $expandEntry) -ne 0) { Write-Host "HKCU Path after install: $pathNow"; throw "expand-var PATH entry survived install: $(Count-PathEntry $pathNow $expandEntry)" }
           Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$tdir" -Wait
           $pathAgain = (Get-Item "HKCU:\Environment").GetValue("Path", $null, "DoNotExpandEnvironmentNames")
           if ((Count-PathEntry $pathAgain $tdirN) -ne 1) { Write-Host "HKCU Path after reinstall: $pathAgain"; throw "PATH entry count after reinstall: $(Count-PathEntry $pathAgain $tdirN)" }
+          if ((Count-PathEntry $pathAgain $expandEntry) -ne 0) { Write-Host "HKCU Path after reinstall: $pathAgain"; throw "expand-var PATH entry survived reinstall: $(Count-PathEntry $pathAgain $expandEntry)" }
           Start-Process -FilePath "$tdir/unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
           $deadline = (Get-Date).AddSeconds(20)
           while ((Test-Path $tdir) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 500 }
           if (Test-Path $tdir) { throw "uninstall left files behind" }
           $pathAfter = (Get-Item "HKCU:\Environment").GetValue("Path", $null, "DoNotExpandEnvironmentNames")
           if ((Count-PathEntry $pathAfter $tdirN) -ne 0) { Write-Host "HKCU Path after uninstall: $pathAfter"; throw "PATH entry survived uninstall" }
-          Remove-Item -Recurse -Force "$PWD/inst-test" -ErrorAction SilentlyContinue
+          if ((Count-PathEntry $pathAfter $expandEntry) -ne 0) { Write-Host "HKCU Path after uninstall: $pathAfter"; throw "expand-var PATH entry survived uninstall" }
+          Remove-Item -Recurse -Force "$tdir" -ErrorAction SilentlyContinue
           Write-Host "installer proof passed: two silent installs, selftest 186/0, PE fields, one PATH entry, clean uninstall"
       - name: checksums and sizes
         shell: pwsh

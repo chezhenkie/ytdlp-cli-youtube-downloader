@@ -89,10 +89,19 @@ end;
 
 function WithoutEntry(Path, Entry: string): string;
 var
-  Rest, Item, Target: string;
+  Rest, Item, Target, AltTarget, DefaultTarget, LocalAppData: string;
   P: Integer;
 begin
   Target := NormalizeEntry(Entry);
+  AltTarget := '';
+  DefaultTarget := NormalizeEntry(ExpandConstant('{localappdata}') + '\Programs\ytsumrizer');
+  if Target = DefaultTarget then
+    AltTarget := NormalizeEntry('%LOCALAPPDATA%\Programs\ytsumrizer')
+  else begin
+    LocalAppData := NormalizeEntry(ExpandConstant('{localappdata}'));
+    if Copy(Target, 1, Length(LocalAppData) + 1) = LocalAppData + '\' then
+      AltTarget := '%LOCALAPPDATA%' + Copy(Target, Length(LocalAppData) + 1, Length(Target) - Length(LocalAppData));
+  end;
   Rest := Path;
   Result := '';
   while Length(Rest) > 0 do
@@ -108,7 +117,7 @@ begin
       Item := Rest;
       Rest := '';
     end;
-    if (Trim(Item) <> '') and (NormalizeEntry(Item) <> Target) then
+    if (Trim(Item) <> '') and (NormalizeEntry(Item) <> Target) and ((AltTarget = '') or (NormalizeEntry(Item) <> AltTarget)) then
     begin
       if Result = '' then
         Result := Item
