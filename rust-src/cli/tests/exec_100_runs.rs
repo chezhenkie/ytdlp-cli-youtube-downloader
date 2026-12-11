@@ -5,9 +5,12 @@
 //! be identical every time, no work folder may survive and the test
 //! process must not accumulate file descriptors.
 //!
-//! The stand-in is found next to the test binary; when the workspace has
-//! not been built (`cargo test -p ytsumrizer` alone) the test prints SKIP
-//! loudly instead of claiming a pass.
+//! The stand-in is found next to the test binary. When it is missing the
+//! test builds it first (`cargo build -p fake-ytdlp` in the workspace,
+//! honouring `CARGO_TARGET_DIR` through the inherited environment); only
+//! if it is still missing does the test print SKIP loudly outside CI, and
+//! under CI (`GITHUB_ACTIONS` set) a still-missing stand-in fails the test
+//! instead of claiming a pass.
 
 use std::fs;
 use std::path::PathBuf;
@@ -31,6 +34,40 @@ fn fake_path() -> PathBuf {
         "fake-ytdlp"
     };
     target_dir().join(name)
+}
+
+/// Build the stand-in when it is missing. The nested cargo inherits this
+/// process's environment, so a set `CARGO_TARGET_DIR` steers the build to
+/// the same target directory the test binary came from.
+fn ensure_fake(fake: &PathBuf) -> bool {
+    if fake.exists() {
+        return true;
+    }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let workspace = manifest_dir
+        .parent()
+        .expect("cli manifest dir has a workspace parent")
+        .to_path_buf();
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let status = Command::new(&cargo)
+        .args(["build", "-p", "fake-ytdlp"])
+        .current_dir(&workspace)
+        .status();
+    match status {
+        Ok(status) if status.success() && fake.exists() => true,
+        Ok(status) => {
+            eprintln!(
+                "exec_100_runs: building the fake-ytdlp stand-in ended with {status} \
+                 and {} is still missing",
+                fake.display()
+            );
+            false
+        }
+        Err(error) => {
+            eprintln!("exec_100_runs: could not start the fake-ytdlp build: {error}");
+            false
+        }
+    }
 }
 
 fn process_alive(pid: u32) -> bool {
@@ -77,10 +114,17 @@ fn fd_count() -> Option<usize> {
 #[test]
 fn hundred_runs_leave_no_processes_or_temp_files() {
     let fake = fake_path();
-    if !fake.exists() {
+    if !ensure_fake(&fake) {
+        assert!(
+            std::env::var_os("GITHUB_ACTIONS").is_none(),
+            "{} is not built and the stand-in build failed; CI must not skip \
+             the 100-run hygiene test",
+            fake.display()
+        );
         eprintln!(
             "SKIP hundred_runs_leave_no_processes_or_temp_files: {} is not built \
-             (run cargo build --workspace first)",
+             (the stand-in build was attempted and failed; run \
+             cargo build --workspace first)",
             fake.display()
         );
         return;
