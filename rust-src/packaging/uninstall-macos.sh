@@ -23,6 +23,7 @@ if [ -L "$link" ]; then
 elif [ -e "$link" ]; then
   echo "leaving $link - it is not this installation's link"
 fi
+echo "Uninstalling removes the settings file in the install folder (config/settings.json) along with the program."
 rm -rf "$target"
 if ! pkgutil --forget "$ident" >/dev/null 2>&1; then
   echo "warning: could not forget the package receipt $ident - remove it with: sudo pkgutil --forget $ident"

@@ -7,4 +7,5 @@ The program keeps its settings and its yt-dlp runtime in this folder,
 the same layout as the zip bundle.
 
 To remove it later: use Windows Settings > Apps, or run
-unins000.exe in this folder.
+unins000.exe in this folder. Uninstalling removes the settings file in
+the install folder (config/settings.json) along with the program.
